@@ -54,17 +54,68 @@ func TestPipeline_Run(t *testing.T) {
 
 	seen := <-events
 	require.NotEmpty(t, seen)
-	assert.Equal(t, EventStage, seen[0].Kind, "the stage change opens the run")
+	require.Greater(t, len(seen), 2)
+	assert.Equal(t, EventResolved, seen[0].Kind, "what the run resolved opens it")
+	assert.Equal(t, EventStage, seen[1].Kind, "the stage change follows")
 
 	// the roster runs concurrently, so agents interleave; what is fixed is each agent's own sequence
 	byAgent := map[string][]EventKind{}
-	for _, ev := range seen[1:] {
+	for _, ev := range seen[2:] {
 		byAgent[ev.Agent] = append(byAgent[ev.Agent], ev.Kind)
 	}
 	assert.Equal(t, map[string][]EventKind{
 		"bugs": {EventAgentStarted, EventFindings, EventAgentDone},
 		"impl": {EventAgentStarted, EventFindings, EventAgentDone},
 	}, byAgent)
+}
+
+func TestPipeline_Run_launch(t *testing.T) {
+	h := newHarnessWith(t, map[string]string{"prompts/profiles/testprof.md": codexStageProfile})
+	h.cfg.NoSynthesis, h.cfg.NoVerify = false, true
+	h.cfg.NewRunner = h.runner(map[string]executor.Result{
+		"bugs":         {StructuredOutput: findingsJSON(``)},
+		"impl":         {StructuredOutput: findingsJSON(``)},
+		stageSynthesis: {StructuredOutput: json.RawMessage(`{"findings":[]}`)},
+	})
+	source := func(rel string) string {
+		origin, ok := h.cfg.Set.Origin(rel)
+		require.True(t, ok, rel)
+		return origin.Source
+	}
+
+	p := New(h.cfg)
+	drain(p)
+	_, err := p.Run(context.Background())
+	require.NoError(t, err)
+
+	evs := h.archivedEvents(t)
+	require.Greater(t, len(evs), 1)
+	assert.Equal(t, EventResolved, evs[0].Kind)
+	assert.Equal(t, EventStage, evs[1].Kind, "the record is written before find starts")
+	require.NotNil(t, evs[0].Launch)
+	assert.Equal(t, Launch{
+		Task: "pr-1", Run: "round-1",
+		Profile: LaunchPrompt{Name: "testprof", Layer: prompt.LayerProject, Source: source("prompts/profiles/testprof.md")},
+		Stages: []LaunchPrompt{
+			{Name: stageSynthesis, Runner: "codex/gpt-5.6-sol:high", Layer: prompt.LayerEmbedded},
+			{Name: stageVerify, Skipped: true, Layer: prompt.LayerEmbedded},
+		},
+		Agents: []LaunchAgent{
+			{Name: "bugs", Runner: "codex/gpt-5.6-sol:high", Lenses: []string{"bugs"}},
+			{Name: "impl", Runner: "codex/gpt-5.6-sol:high", Lenses: []string{"impl"}},
+		},
+		Lenses: []LaunchPrompt{
+			{Name: "bugs", Layer: prompt.LayerProject, Source: source("lenses/bugs.md")},
+			{Name: "impl", Layer: prompt.LayerProject, Source: source("lenses/impl.md")},
+		},
+	}, *evs[0].Launch)
+}
+
+func TestRunnerSpec_String(t *testing.T) {
+	assert.Equal(t, "claude", RunnerSpec{Executor: "claude"}.String())
+	assert.Equal(t, "codex:high", RunnerSpec{Executor: "codex", Effort: "high"}.String())
+	assert.Equal(t, "claude/opus:xhigh", RunnerSpec{Executor: "claude", Model: "opus", Effort: "xhigh"}.String())
+	assert.Equal(t, "agy/gemini", RunnerSpec{Executor: "agy", Model: "gemini"}.String())
 }
 
 func TestPipeline_Run_stats(t *testing.T) {

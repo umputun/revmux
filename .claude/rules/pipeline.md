@@ -185,6 +185,13 @@ identically, and `.claude/rules/prompts.md` requires an unresolved variable to b
 `verifyGroup` therefore carries its composed prompt, so every group is composed before any is dispatched
 and that config error surfaces in one place.
 
+**The first event of every run is `EventResolved`, carrying a `Launch`** — the round, the profile and stage
+prompts with the layer that won each, the roster, and every roster lens a disk layer supplied.
+It is emitted before find so `events.jsonl` keeps the launch provenance when the manifest, where
+`.prompts[].layer` lives, stays empty. A stage's runner comes from `Profile.Stage`, not from the
+prompt's origin, since a profile can move a stage to another binary while its prompt stays embedded.
+The payload is data and carries no layout; `ui.DisplayRoots.Items` is the one formatter both renderers use.
+
 **A canceled run is not a degraded one, so `Pipeline.Run` checks the context itself after every stage.**
 Neither stage result can say a run was stopped: find succeeds when one source finished before the cancel,
 and verify absorbs one as groups left unverified, so a report built from either reads as complete.

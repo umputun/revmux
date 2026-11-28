@@ -351,6 +351,11 @@ cover both.
 - The model must tolerate events for an agent it has not seen yet and events arriving after an agent finished.
   Ordering across concurrent agents is not guaranteed.
 - Never block on the event channel inside `Update` — a slow render must not stall the pipeline.
+- **The run's first event, `resolved`, opens the combined log as the launch block**, laid out by
+  `DisplayRoots.Items` — the formatter the plain renderer uses too, so the two cannot lay it out differently.
+  Its rows carry no agent column and no stage band, and they are wrapped rather than left to the pane clip:
+  a path cut at its filename cannot be scrolled to, and the filename is the part that says which file won.
+  The roots come from `package main` through `ModelConfig.Roots`, since this package reads neither cwd nor home.
 - **Elapsed time is measured between event timestamps, so this package takes no clock.**
   `Event.At` is stamped by the pipeline off the injected clock. Reading a clock here would be OS work by
   the definition above, and it would make the displayed elapsed disagree with the timings the archive

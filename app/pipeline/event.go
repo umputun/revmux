@@ -39,6 +39,9 @@ const (
 	// EventRunCanceled ends a run whose context was canceled. Stage names the stage it was observed
 	// after, and Text the cause, which names the signal when one canceled it.
 	EventRunCanceled EventKind = "run_canceled"
+
+	// EventResolved opens a run with what it resolved, carried on Event.Launch.
+	EventResolved EventKind = "resolved"
 )
 
 // Event is one thing that happened during a run. Agent names the process it came from so a renderer
@@ -52,5 +55,36 @@ type Event struct {
 	Stage    string            `json:"stage,omitempty"`
 	Text     string            `json:"text,omitempty"`
 	Findings []finding.Finding `json:"findings,omitempty"`
+	Launch   *Launch           `json:"launch,omitempty"`
 	At       time.Time         `json:"at"`
+}
+
+// Launch is what a run resolved before its first stage: the round, the profile and the stage prompts with
+// the layer that won each, the roster, and every roster lens a disk layer supplied. It reaches the event
+// archive at the top of the run, so a round whose manifest stays empty still records it.
+type Launch struct {
+	Task    string         `json:"task"`
+	Run     string         `json:"run"`
+	Profile LaunchPrompt   `json:"profile"`
+	Stages  []LaunchPrompt `json:"stages"`
+	Agents  []LaunchAgent  `json:"agents"`
+	Lenses  []LaunchPrompt `json:"lenses,omitempty"`
+}
+
+// LaunchPrompt is one prompt file and the layer that won it. Runner is set for a stage only and comes
+// from the profile's resolution, not the file: a profile can move a stage to another binary while its
+// prompt stays embedded, and a skipped stage has none.
+type LaunchPrompt struct {
+	Name    string `json:"name"`
+	Runner  string `json:"runner,omitempty"`
+	Skipped bool   `json:"skipped,omitempty"`
+	Layer   string `json:"layer,omitempty"`
+	Source  string `json:"source,omitempty"`
+}
+
+// LaunchAgent is one roster entry as it will run.
+type LaunchAgent struct {
+	Name   string   `json:"name"`
+	Runner string   `json:"runner"`
+	Lenses []string `json:"lenses"`
 }

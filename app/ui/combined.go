@@ -15,9 +15,10 @@ const combinedLimit = 2000
 // combinedEntry is one compact line. It takes a struct rather than adjacent strings because agent and
 // text are both in scope where it is pushed, which is where a transposition would go unnoticed.
 type combinedEntry struct {
-	agent string
-	text  string
-	at    time.Time
+	agent  string
+	text   string
+	at     time.Time
+	launch []string // a launch block item, laid out under the timestamp with no agent column
 }
 
 // combinedState is the interleaved compact log behind tab 0.
@@ -42,6 +43,10 @@ func (m Model) combinedLines() []string {
 	}
 	out := make([]string, 0, len(m.combined.entries))
 	for _, e := range m.combined.entries {
+		if e.launch != nil {
+			out = append(out, m.launchRows(e)...)
+			continue
+		}
 		head := m.style.muted.Render(e.at.Format(timeFormat)) + " " + m.prefix(e.agent)
 		if e.agent == "" {
 			// a stage change is the coarsest thing that happens in a run and the one line worth finding
@@ -50,6 +55,22 @@ func (m Model) combinedLines() []string {
 			continue
 		}
 		out = append(out, m.textRows(head, e.agent, e.text)...)
+	}
+	return out
+}
+
+// launchRows wraps a launch item to the pane rather than leaving it to the clip, which would cut a path
+// off at the filename with no way to scroll to it.
+func (m Model) launchRows(e combinedEntry) []string {
+	stamp := e.at.Format(timeFormat) + " "
+	indent := strings.Repeat(" ", lipgloss.Width(stamp))
+	out := make([]string, 0, len(e.launch))
+	for i, row := range e.launch {
+		head := indent
+		if i == 0 {
+			head = m.style.muted.Render(stamp)
+		}
+		out = append(out, Wrap(head, row, m.view.width())...)
 	}
 	return out
 }

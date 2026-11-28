@@ -73,6 +73,18 @@ type RunnerSpec struct {
 	Effort   string
 }
 
+// String renders the spec in the `model:` grammar, `<executor>[/<model>][:<effort>]`.
+func (r RunnerSpec) String() string {
+	out := r.Executor
+	if r.Model != "" {
+		out += "/" + r.Model
+	}
+	if r.Effort != "" {
+		out += ":" + r.Effort
+	}
+	return out
+}
+
 // archiver is the run archive as the pipeline needs it: one writer per relative artifact path.
 type archiver interface {
 	Writer(name string) (io.WriteCloser, error)
@@ -147,6 +159,7 @@ func (p *Pipeline) Run(ctx context.Context) (rep finding.Report, err error) {
 
 	p.openEvents()
 	started := p.cfg.Clock.Now()
+	p.emit(Event{Kind: EventResolved, Launch: p.launch()})
 
 	rep, sources, err := p.runFind(ctx)
 	if cancelErr := p.canceled(ctx, stageFind); cancelErr != nil {
@@ -175,6 +188,54 @@ func (p *Pipeline) Run(ctx context.Context) (rep finding.Report, err error) {
 	rep.Stats.FinishedAt = p.cfg.Clock.Now()
 	rep.Stats.DurationMS = rep.Stats.FinishedAt.Sub(started).Milliseconds()
 	return rep, nil
+}
+
+// launch records what this run resolved before any stage starts. A stage that will not run keeps its row
+// and its prompt origin, marked skipped, so the record never reads as one that forgot a stage. A stage the
+// profile cannot resolve is left without a runner here; the stage itself fails on it when it is reached.
+func (p *Pipeline) launch() *Launch {
+	set, prof := p.cfg.Set, p.cfg.Profile
+	out := &Launch{Task: p.cfg.Task, Run: p.cfg.Run, Profile: p.prompt(prof.Name, "prompts/profiles/"+prof.Name+".md")}
+
+	for _, st := range []struct {
+		name string
+		skip bool
+	}{{stageSynthesis, p.cfg.NoSynthesis}, {stageVerify, p.cfg.NoVerify}} {
+		row := p.prompt(st.name, "prompts/"+st.name+".md")
+		if st.skip {
+			row.Skipped = true
+			out.Stages = append(out.Stages, row)
+			continue
+		}
+		if resolved, err := prof.Stage(set, st.name); err == nil {
+			row.Runner = RunnerSpec{Executor: resolved.Executor, Model: resolved.Model, Effort: resolved.Effort}.String()
+		}
+		out.Stages = append(out.Stages, row)
+	}
+
+	seen := map[string]bool{}
+	for _, spec := range p.cfg.Roster {
+		out.Agents = append(out.Agents, LaunchAgent{Name: spec.Name, Lenses: spec.Lenses,
+			Runner: RunnerSpec{Executor: spec.Executor, Model: spec.Model, Effort: spec.Effort}.String()})
+		for _, lens := range spec.Lenses {
+			if seen[lens] {
+				continue
+			}
+			seen[lens] = true
+			if row := p.prompt(lens, "lenses/"+lens+".md"); row.Layer != prompt.LayerEmbedded {
+				out.Lenses = append(out.Lenses, row)
+			}
+		}
+	}
+	return out
+}
+
+func (p *Pipeline) prompt(name, rel string) LaunchPrompt {
+	row := LaunchPrompt{Name: name}
+	if origin, ok := p.cfg.Set.Origin(rel); ok {
+		row.Layer, row.Source = origin.Layer, origin.Source
+	}
+	return row
 }
 
 // canceled ends the run once its context is done, checked after a stage returns and before its error:

@@ -35,6 +35,7 @@ const fallbackCols = 120
 type progress struct {
 	w       io.Writer
 	roster  []prompt.AgentSpec
+	roots   ui.DisplayRoots
 	beats   map[string]time.Time // when each agent last put anything in the log
 	pending map[string]string    // each agent's newest tool call, held for its next heartbeat
 }
@@ -181,6 +182,8 @@ func (pr *progress) line(ev pipeline.Event) string {
 		return ""
 	case pipeline.EventRateLimit:
 		what = "rate limited: " + ev.Text
+	case pipeline.EventResolved:
+		return pr.launch(ev)
 	case pipeline.EventRunCanceled:
 		what = "── canceled during " + ev.Stage + ": " + ev.Text + " ──"
 	default:
@@ -194,6 +197,27 @@ func (pr *progress) line(ev pipeline.Event) string {
 	// already, and charging it a tool-call line every interval buries what it is saying
 	pr.beat(ev.Agent, ev.At)
 	return strings.Join(ui.Wrap(ev.At.Format(progressTimeFormat)+" "+pr.prefix(ev.Agent), what, pr.cols()), "\n")
+}
+
+// launch prints the launch block unwrapped and without the agent column: a path split across rows is one
+// a reader cannot copy, and a terminal soft-wraps an overlong row on its own.
+func (pr *progress) launch(ev pipeline.Event) string {
+	if ev.Launch == nil {
+		return ""
+	}
+	stamp := ev.At.Format(progressTimeFormat) + " "
+	indent := strings.Repeat(" ", len(stamp))
+	var out []string
+	for _, rows := range pr.roots.Items(*ev.Launch) {
+		for i, row := range rows {
+			head := indent
+			if i == 0 {
+				head = stamp
+			}
+			out = append(out, head+row)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // cols is the terminal width, COLUMNS first so a caller can pin it and a test can be deterministic.

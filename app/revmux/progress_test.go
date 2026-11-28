@@ -88,6 +88,27 @@ func TestProgress_line(t *testing.T) {
 	}
 }
 
+func TestProgress_launch(t *testing.T) {
+	l := pipeline.Launch{
+		Task: "pr-1", Run: "01",
+		Profile: pipeline.LaunchPrompt{Name: "comprehensive", Layer: "project", Source: "/work/repo/.revmux/prompts/profiles/comprehensive.md"},
+		Stages:  []pipeline.LaunchPrompt{{Name: "synthesis", Runner: "claude/opus", Layer: "embedded"}},
+		Agents:  []pipeline.LaunchAgent{{Name: "bugs", Runner: "claude/opus:high", Lenses: []string{"bugs"}}},
+	}
+	pr := &progress{roster: []prompt.AgentSpec{{Name: "bugs"}}, roots: ui.DisplayRoots{CWD: "/work/repo"}}
+
+	got := pr.line(pipeline.Event{Kind: pipeline.EventResolved, Launch: &l, At: progressAt})
+	assert.Equal(t, strings.Join([]string{
+		"16:02:11 ── pr-1/01 ──",
+		"16:02:11 profile    comprehensive  project",
+		"         ./.revmux/prompts/profiles/comprehensive.md",
+		"16:02:11 synthesis  claude/opus    embedded",
+		"16:02:11 bugs       claude/opus:high  bugs",
+	}, "\n"), got)
+
+	assert.Empty(t, pr.line(pipeline.Event{Kind: pipeline.EventResolved, At: progressAt}), "no payload, no block")
+}
+
 func TestProgress_paint(t *testing.T) {
 	roster := []prompt.AgentSpec{{Name: "bugs+impl", Color: "6"}, {Name: "codex", Color: "#ff8800"}}
 	pr := &progress{roster: roster}
