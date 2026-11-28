@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.4.0
+
+**New Features**
+- report tokens per pipeline stage #64 @meandnano
+- keep the verifier's reason and the findings it rejected #63 @umputun
+- pin committed review scopes to the exact commits #63 @umputun
+- review a branch that edits .revmux/ under the base's rules #63 @umputun
+
+**Improvements**
+- read pinned files by a path relative to the checkout root #63 @umputun
+- drop a false reason in token accounting, elide the README stages sample 8254949
+
+**Bug Fixes**
+- cmux overlay cwd, inline read-at-target text #63 @umputun
+
 ## v0.3.0
 
 **New Features**
