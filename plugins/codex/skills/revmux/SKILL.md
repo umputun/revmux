@@ -434,12 +434,12 @@ over the round's own `events.jsonl`:
 
 ```bash
 tail -n +1 -F <round_dir>/events.jsonl \
-  | grep -E --line-buffered '"kind":"(stage|agent_started|agent_done|agent_retried|agent_degraded|dropped|rate_limit)"'
+  | grep -E --line-buffered '"kind":"(stage|agent_started|agent_done|agent_retried|agent_degraded|dropped|rate_limit|run_canceled)"'
 ```
 
 Use `write_stdin` to read new output with waits no longer than 60 seconds. When the review session exits,
 send Ctrl-C to the tail session because `tail -F` never ends by itself. `references/invocation.md` says
-why those seven kinds are used instead of the log.
+why those eight kinds are used instead of the log.
 
 **Speak at most once a minute, and only about what happened.** Fold every event since the last relay
 into one short line — the stage that opened, the agents that started or finished — rather than one

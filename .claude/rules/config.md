@@ -395,8 +395,8 @@ Both forms are archived regardless of the flag, so the choice affects stdout alo
 - `0` — no findings above the threshold
 - `1` — findings above the threshold
 - `2` — tool error: bad config, unreadable prompt tree, an omitted `--run`, a round with no `input/` or an
-  empty `scope.md`, a round that has already run or is held by a live run, an unwritable run artifact, or
-  **every source degraded**
+  empty `scope.md`, a round that has already run or is held by a live run, an unwritable run artifact,
+  **every source degraded**, or a delivered `SIGINT` or `SIGTERM` in any stage
 
 `1` is a normal outcome, not a failure. Callers script against this, so do not repurpose these values.
 

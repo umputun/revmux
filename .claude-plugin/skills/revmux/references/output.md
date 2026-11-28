@@ -175,7 +175,7 @@ Every artifact lands in the round directory — the `round_dir` `revmux new` rep
 │   ├── 1-found.json
 │   ├── 2-synthesized.json
 │   └── 3-verified.json       absent when the stage was skipped
-├── events.jsonl              stalls, retries, degrades, stage transitions
+├── events.jsonl              what resolved, stalls, retries, degrades, stage transitions, a cancel
 ├── agents/
 │   ├── bugs+impl.jsonl       claude stream-json
 │   ├── bugs+impl.retry.jsonl second attempt when one was retried

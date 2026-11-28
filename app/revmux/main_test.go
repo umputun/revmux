@@ -716,6 +716,14 @@ func TestRunOpts_tty(t *testing.T) {
 	})
 }
 
+func TestRunOpts_displayRoots(t *testing.T) {
+	cwd, err := os.Getwd()
+	require.NoError(t, err)
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	assert.Equal(t, ui.DisplayRoots{CWD: cwd, Home: home}, runOpts{}.displayRoots())
+}
+
 func TestRunOpts_render(t *testing.T) {
 	roster := []prompt.AgentSpec{{Name: "bugs", Color: "6"}}
 

@@ -248,7 +248,7 @@ func (o runOpts) review(ctx context.Context, review configuredReview) (finding.R
 	p := pipeline.New(cfg)
 	r := o.render(renderConfig{
 		roster: cfg.Roster, events: p.Events(), context: review.context,
-		task: cfg.Task, run: cfg.Run, profile: cfg.Profile.Name,
+		task: cfg.Task, run: cfg.Run, profile: cfg.Profile.Name, roots: o.displayRoots(),
 	})
 
 	rep, err := p.Run(ctx)
@@ -279,7 +279,7 @@ type renderer struct {
 	done  chan struct{}
 }
 
-// renderConfig keeps every TUI-only input together. The plain renderer uses only roster and events;
+// renderConfig keeps every renderer input together. The plain renderer uses roster, events and roots;
 // the remaining fields are read only after a tty opens.
 type renderConfig struct {
 	roster  []prompt.AgentSpec
@@ -288,6 +288,20 @@ type renderConfig struct {
 	task    string
 	run     string
 	profile string
+	roots   ui.DisplayRoots
+}
+
+// displayRoots is the process working directory and home that the launch block shortens paths against.
+// Either one failing to resolve leaves its paths absolute rather than failing a review over display.
+func (o runOpts) displayRoots() ui.DisplayRoots {
+	var roots ui.DisplayRoots
+	if dir, err := os.Getwd(); err == nil {
+		roots.CWD = dir
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		roots.Home = home
+	}
+	return roots
 }
 
 // render subscribes the active renderer to the run's events — the TUI when the tty opens, the plain
@@ -298,7 +312,7 @@ func (o runOpts) render(cfg renderConfig) *renderer {
 
 	tty := o.tty()
 	if tty == nil {
-		r.plain = &progress{w: o.stderr, roster: cfg.roster}
+		r.plain = &progress{w: o.stderr, roster: cfg.roster, roots: cfg.roots}
 		go func() {
 			defer close(r.done)
 			r.plain.run(cfg.events)
@@ -311,7 +325,7 @@ func (o runOpts) render(cfg renderConfig) *renderer {
 	documents := o.inputDocuments(cfg.context)
 	m := ui.New(ui.ModelConfig{
 		Roster: cfg.roster, Events: cfg.events, Output: tty, AutoExit: o.opts.AutoExit,
-		Task: cfg.task, Run: cfg.run, Profile: cfg.profile, Inputs: documents,
+		Task: cfg.task, Run: cfg.run, Profile: cfg.profile, Inputs: documents, Roots: cfg.roots,
 	})
 	r.prog = tea.NewProgram(m, tea.WithInput(tty), tea.WithOutput(tty), tea.WithAltScreen())
 	go func() {

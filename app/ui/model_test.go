@@ -132,6 +132,15 @@ func TestModel_apply(t *testing.T) {
 		assert.Empty(t, m.agents[0].lines, "a stage change belongs to no agent")
 	})
 
+	t.Run("a run cancel is a combined line naming the stage and the cause", func(t *testing.T) {
+		m := feed(t, New(ModelConfig{Roster: roster()}),
+			pipeline.Event{Kind: pipeline.EventRunCanceled, Stage: "find", Text: "interrupt signal received", At: at})
+
+		require.Len(t, m.combined.entries, 1)
+		assert.Equal(t, combinedEntry{text: "canceled during find: interrupt signal received", at: at}, m.combined.entries[0])
+		assert.Empty(t, m.agents[0].lines, "a cancel belongs to no agent")
+	})
+
 	t.Run("an unknown kind is dropped rather than rendered blank", func(t *testing.T) {
 		m := feed(t, New(ModelConfig{Roster: roster()}), event(pipeline.EventKind("invented"), "bugs+impl", "x"))
 		assert.Empty(t, m.combined.entries)

@@ -8,6 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -320,4 +321,36 @@ func TestModel_combinedLines_paintsEveryWrappedRow(t *testing.T) {
 		assert.True(t, strings.HasSuffix(lines[0], ansiCodeOff), "%q", lines[0])
 		assert.LessOrEqual(t, lipgloss.Width(lines[0]), 24)
 	})
+}
+
+func TestModel_combinedLines_launch(t *testing.T) {
+	roots := DisplayRoots{CWD: "/work/repo", Home: "/home/u"}
+	l := launchFixture()
+	m := feed(t, New(ModelConfig{Roster: roster(), Roots: roots}),
+		pipeline.Event{Kind: pipeline.EventResolved, Launch: &l, At: at},
+		pipeline.Event{Kind: pipeline.EventStage, Stage: "find", At: at})
+
+	lines := m.combinedLines()
+	require.Len(t, lines, 9, "six items, two of them with a path row, then the stage")
+	assert.Equal(t, "16:02:11 ── pr-123/01-initial ──", ansi.Strip(lines[0]))
+	assert.Equal(t, "16:02:11 profile    comprehensive  user", ansi.Strip(lines[1]))
+	assert.Equal(t, "         ~/.config/revmux/prompts/profiles/comprehensive.md", lines[2],
+		"a path row carries no timestamp and lines up under the label")
+	assert.Equal(t, "16:02:11 codex      codex/gpt-5.6-sol  adversarial", ansi.Strip(lines[7]))
+	assert.Empty(t, m.agents[0].lines, "the block belongs to no agent")
+}
+
+func TestModel_launchRows_wrapsAtThePaneWidth(t *testing.T) {
+	roots := DisplayRoots{}
+	l := launchFixture()
+	m := feed(t, New(ModelConfig{Roster: roster(), Roots: roots}), tea.WindowSizeMsg{Width: 40, Height: 40},
+		pipeline.Event{Kind: pipeline.EventResolved, Launch: &l, At: at})
+
+	var joined strings.Builder
+	for line := range strings.SplitSeq(m.View(), "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 40)
+		joined.WriteString(strings.TrimSpace(ansi.Strip(line)))
+	}
+	assert.Contains(t, joined.String(), "/home/u/.config/revmux/prompts/profiles/comprehensive.md",
+		"a path past the pane width is wrapped in the frame, never clipped")
 }
