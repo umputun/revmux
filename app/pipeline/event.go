@@ -35,6 +35,10 @@ const (
 	EventDropped       EventKind = "dropped"
 	EventStage         EventKind = "stage"
 	EventRateLimit     EventKind = "rate_limit"
+
+	// EventRunCanceled ends a run whose context was canceled. Stage names the stage it was observed
+	// after, and Text the cause, which names the signal when one canceled it.
+	EventRunCanceled EventKind = "run_canceled"
 )
 
 // Event is one thing that happened during a run. Agent names the process it came from so a renderer

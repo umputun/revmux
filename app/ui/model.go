@@ -254,6 +254,10 @@ func (m *Model) apply(ev pipeline.Event) {
 		m.combined.push(combinedEntry{at: ev.At, text: ev.Stage})
 		return
 	}
+	if ev.Kind == pipeline.EventRunCanceled {
+		m.combined.push(combinedEntry{at: ev.At, text: "canceled during " + ev.Stage + ": " + ev.Text})
+		return
+	}
 
 	a := m.agent(ev.Agent)
 	if a == nil {

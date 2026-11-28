@@ -181,6 +181,8 @@ func (pr *progress) line(ev pipeline.Event) string {
 		return ""
 	case pipeline.EventRateLimit:
 		what = "rate limited: " + ev.Text
+	case pipeline.EventRunCanceled:
+		what = "── canceled during " + ev.Stage + ": " + ev.Text + " ──"
 	default:
 		return ""
 	}

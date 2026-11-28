@@ -32,6 +32,10 @@ func TestProgress_line(t *testing.T) {
 	}{
 		{name: "stage", ev: pipeline.Event{Kind: pipeline.EventStage, Stage: "find"}, want: "16:02:11 ── find ──"},
 		{
+			name: "run canceled", ev: pipeline.Event{Kind: pipeline.EventRunCanceled, Stage: "find", Text: "interrupt signal received"},
+			want: "16:02:11 ── canceled during find: interrupt signal received ──",
+		},
+		{
 			name: "agent started names its lenses",
 			ev:   pipeline.Event{Kind: pipeline.EventAgentStarted, Agent: "bugs+impl", Text: "bugs, impl"},
 			want: "16:02:11 " + painted("bugs+impl") + "  started [bugs, impl]",

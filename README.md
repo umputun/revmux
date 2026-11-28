@@ -255,7 +255,7 @@ independently agreed".
 |---|---|
 | `0` | no findings above `--min-confidence` |
 | `1` | findings above `--min-confidence`, a normal outcome rather than a failure |
-| `2` | tool error: bad config, an unusable round, an unwritable artifact, or every source degraded |
+| `2` | tool error: bad config, an unusable round, an unwritable artifact, every source degraded, or a cancel |
 
 [Every field, verdict and exit condition](https://revmux.com/reference#json) is in the reference.
 

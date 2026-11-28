@@ -149,13 +149,24 @@ func (p *Pipeline) Run(ctx context.Context) (rep finding.Report, err error) {
 	started := p.cfg.Clock.Now()
 
 	rep, sources, err := p.runFind(ctx)
+	if cancelErr := p.canceled(ctx, stageFind); cancelErr != nil {
+		return finding.Report{}, cancelErr
+	}
 	if err != nil {
 		return finding.Report{}, err
 	}
-	if rep, err = p.runSynthesis(ctx, rep, sources); err != nil {
+	rep, err = p.runSynthesis(ctx, rep, sources)
+	if cancelErr := p.canceled(ctx, stageSynthesis); cancelErr != nil {
+		return finding.Report{}, cancelErr
+	}
+	if err != nil {
 		return finding.Report{}, err
 	}
-	if rep, err = p.runVerify(ctx, rep); err != nil {
+	rep, err = p.runVerify(ctx, rep)
+	if cancelErr := p.canceled(ctx, stageVerify); cancelErr != nil {
+		return finding.Report{}, cancelErr
+	}
+	if err != nil {
 		return finding.Report{}, err
 	}
 
@@ -164,6 +175,18 @@ func (p *Pipeline) Run(ctx context.Context) (rep finding.Report, err error) {
 	rep.Stats.FinishedAt = p.cfg.Clock.Now()
 	rep.Stats.DurationMS = rep.Stats.FinishedAt.Sub(started).Milliseconds()
 	return rep, nil
+}
+
+// canceled ends the run once its context is done, checked after a stage returns and before its error:
+// find still succeeds when one source finished before the cancel, and verify absorbs one as degraded
+// groups, so neither stage's own result says the run was stopped. Snapshots already written stay.
+func (p *Pipeline) canceled(ctx context.Context, stage string) error {
+	if ctx.Err() == nil {
+		return nil
+	}
+	cause := context.Cause(ctx)
+	p.emit(Event{Kind: EventRunCanceled, Stage: stage, Text: cause.Error()})
+	return fmt.Errorf("review canceled during %s: %w", stage, cause)
 }
 
 // runFind runs the find stage and appends its own timing to the report it returns. The per-source

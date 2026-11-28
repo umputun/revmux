@@ -55,11 +55,11 @@ down to the milestones exactly rather than by matching words in prose.
 
 ```bash
 tail -n +1 -F <round_dir>/events.jsonl \
-  | grep -E --line-buffered '"kind":"(stage|agent_started|agent_done|agent_retried|agent_degraded|dropped|rate_limit)"'
+  | grep -E --line-buffered '"kind":"(stage|agent_started|agent_done|agent_retried|agent_degraded|dropped|rate_limit|run_canceled)"'
 ```
 
-Those seven kinds are the whole vocabulary worth passing on — a stage boundary, an agent starting or
-finishing, a retry, a degrade, what synthesis dropped, a rate limit. `agent_activity` and `agent_progress` are the model's own
+Those eight kinds are the whole vocabulary worth passing on — a stage boundary, an agent starting or
+finishing, a retry, a degrade, what synthesis dropped, a rate limit, a canceled run. `agent_activity` and `agent_progress` are the model's own
 prose and tool calls; they arrive continuously, and relaying them turns the feed into a firehose the
 user has to read to find the two lines that mattered.
 
