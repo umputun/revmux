@@ -111,6 +111,28 @@ func TestPipeline_Run_launch(t *testing.T) {
 	}, *evs[0].Launch)
 }
 
+func TestPipeline_Run_launchListsEachDiskLensOnce(t *testing.T) {
+	h := newHarnessWith(t, map[string]string{"prompts/profiles/testprof.md": sharedLensProfile})
+	h.cfg.NewRunner = h.runner(map[string]executor.Result{
+		"bugs": {StructuredOutput: findingsJSON(``)},
+	})
+	bugs, ok := h.cfg.Set.Origin("lenses/bugs.md")
+	require.True(t, ok)
+	adversarial, ok := h.cfg.Set.Origin("lenses/adversarial.md")
+	require.True(t, ok)
+	require.Equal(t, prompt.LayerEmbedded, adversarial.Layer, "the fixture needs one lens only the binary carries")
+
+	p := New(h.cfg)
+	drain(p)
+	_, err := p.Run(context.Background())
+	require.NoError(t, err)
+
+	evs := h.archivedEvents(t)
+	require.NotEmpty(t, evs)
+	require.NotNil(t, evs[0].Launch)
+	assert.Equal(t, []LaunchPrompt{{Name: "bugs", Layer: prompt.LayerProject, Source: bugs.Source}}, evs[0].Launch.Lenses)
+}
+
 func TestRunnerSpec_String(t *testing.T) {
 	assert.Equal(t, "claude", RunnerSpec{Executor: "claude"}.String())
 	assert.Equal(t, "codex:high", RunnerSpec{Executor: "codex", Effort: "high"}.String())
@@ -381,14 +403,12 @@ func TestPipeline_Run_canceled(t *testing.T) {
 
 	t.Run("a cancel that degrades every source is reported as the cancel", func(t *testing.T) {
 		h := newHarness(t)
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		h.cfg.NewRunner = func(RunnerSpec) Runner {
-			return &mocks.RunnerMock{RunFunc: func(ctx context.Context, _ executor.Request, _ executor.EventSink) (executor.Result, error) {
-				<-ctx.Done()
-				return executor.Result{}, ctx.Err()
-			}}
-		}
+		ctx, cancel := context.WithCancelCause(context.Background())
+		defer cancel(nil)
+		factory, _ := h.cancelingRunner(cancelPlan{
+			trigger: "lens bugs", blocking: []string{"lens bugs", "lens impl"}, cancel: cancel, cause: context.Canceled,
+		})
+		h.cfg.NewRunner = factory
 
 		p := New(h.cfg)
 		drain(p)
@@ -401,6 +421,32 @@ func TestPipeline_Run_canceled(t *testing.T) {
 		assert.Equal(t, EventRunCanceled, evs[len(evs)-1].Kind)
 		assert.Equal(t, stageFind, evs[len(evs)-1].Stage)
 		assert.Equal(t, "context canceled", evs[len(evs)-1].Text)
+	})
+
+	t.Run("a cancel before the run starts launches nothing", func(t *testing.T) {
+		h := newHarness(t)
+		ctx, cancel := context.WithCancelCause(context.Background())
+		cancel(errInterrupt)
+		var launched atomic.Int32
+		h.cfg.NewRunner = func(RunnerSpec) Runner {
+			launched.Add(1)
+			return &mocks.RunnerMock{RunFunc: func(ctx context.Context, _ executor.Request, _ executor.EventSink) (executor.Result, error) {
+				return executor.Result{}, ctx.Err()
+			}}
+		}
+
+		p := New(h.cfg)
+		drain(p)
+		_, err := p.Run(ctx)
+		require.ErrorIs(t, err, errInterrupt)
+
+		evs := h.archivedEvents(t)
+		require.Len(t, evs, 2, "the launch record, then the cancel")
+		assert.Equal(t, EventResolved, evs[0].Kind)
+		assert.Equal(t, EventRunCanceled, evs[1].Kind)
+		assert.Equal(t, stageFind, evs[1].Stage)
+		assert.Zero(t, launched.Load(), "no agent is started on a dead context")
+		assert.Nil(t, h.get(task.AgentPromptDir+"/bugs.md"), "no prompt is composed for a run that never started")
 	})
 }
 
@@ -764,6 +810,15 @@ model: codex/gpt-5.6-sol:high
 agents:
   - {name: bugs, lenses: [bugs], color: cyan}
   - {name: impl, lenses: [impl], color: green}
+---
+review the change`
+
+const sharedLensProfile = `---
+description: two agents sharing a project lens, one also carrying an embedded one
+model: claude/opus
+agents:
+  - {name: first, lenses: [bugs, adversarial], color: cyan}
+  - {name: second, lenses: [bugs], color: green}
 ---
 review the change`
 

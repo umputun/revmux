@@ -160,6 +160,10 @@ func (p *Pipeline) Run(ctx context.Context) (rep finding.Report, err error) {
 	p.openEvents()
 	started := p.cfg.Clock.Now()
 	p.emit(Event{Kind: EventResolved, Launch: p.launch()})
+	// a signal between the caller's own check and here would otherwise compose and launch every finder
+	if cancelErr := p.canceled(ctx, stageFind); cancelErr != nil {
+		return finding.Report{}, cancelErr
+	}
 
 	rep, sources, err := p.runFind(ctx)
 	if cancelErr := p.canceled(ctx, stageFind); cancelErr != nil {

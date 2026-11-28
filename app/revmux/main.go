@@ -279,7 +279,7 @@ type renderer struct {
 	done  chan struct{}
 }
 
-// renderConfig keeps every TUI-only input together. The plain renderer uses only roster and events;
+// renderConfig keeps every renderer input together. The plain renderer uses roster, events and roots;
 // the remaining fields are read only after a tty opens.
 type renderConfig struct {
 	roster  []prompt.AgentSpec
