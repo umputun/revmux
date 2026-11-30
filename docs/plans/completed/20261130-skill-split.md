@@ -275,7 +275,7 @@ also runs `make test-scripts` and `make check-plugins`; tasks 2 and 3 add `make 
 - [x] delete the backlog item once the re-attached block matches the body
 - [x] verify all requirements from Overview are met, and that no rule in the inventory is missing
 - [x] run the full suite: `make test`, `make lint`, `make check-plugins`
-- [ ] update README.md and `site/` only where they list skill files; move this plan to `docs/plans/completed/`
+- [x] update README.md and `site/` only where they list skill files; move this plan to `docs/plans/completed/`
 
 ### Task 3 results
 
