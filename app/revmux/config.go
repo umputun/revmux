@@ -42,9 +42,10 @@ const (
 	configFileName = "config"
 )
 
-// agyIdleTimeout is the idle timeout agy runs under when none was set. A thinking step on
-// gemini-4-neon-high was measured at 125s against the 2m default.
-const agyIdleTimeout = 5 * time.Minute
+// quietIdleTimeout is the idle timeout agy and opencode run under when none was set. Neither streams
+// anything while it thinks, and a thinking step on gemini-4-neon-high was measured at 125s against the
+// 2m default.
+const quietIdleTimeout = 5 * time.Minute
 
 // options is the full CLI surface. Only the runtime knobs carry an ini-name; everything shaping a
 // review lives in the prompt tree, and the meta flags make no sense in a config file.
@@ -320,12 +321,13 @@ func (o options) executorOpts(rc reviewContext, clk executor.Clock) executor.Opt
 	}
 }
 
-// agyOpts raises the idle timeout to agyIdleTimeout when no flag or config file set one: an agy
-// thinking step writes nothing until it is done, and on a high-effort model it outlasts the default.
+// quietOpts raises the idle timeout to quietIdleTimeout when no flag or config file set one: an agy or
+// opencode thinking step writes nothing until it is done, and on a high-effort model it outlasts the
+// default.
 // Claude and codex keep the default, so a hang in either is still caught at it.
-func (o options) agyOpts(eo executor.Opts) executor.Opts {
+func (o options) quietOpts(eo executor.Opts) executor.Opts {
 	if o.knobOrigins["idle-timeout"] == originDefault {
-		eo.IdleTimeout = agyIdleTimeout
+		eo.IdleTimeout = quietIdleTimeout
 	}
 	return eo
 }

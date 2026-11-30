@@ -2,6 +2,8 @@ package executor
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -58,9 +60,9 @@ type contentBlock struct {
 // toolArgKeys are the input fields worth showing beside a tool's name, most specific first. A tool
 // call carries what it is acting on — the file being read, the pattern being searched — and a bare
 // "Read" repeated down the log says only that the agent is alive, not what it is looking at.
-// The keys are lowercase because agy spells its parameters in PascalCase (Path, CommandLine);
-// toolArg folds case so one list serves both decoders.
-var toolArgKeys = []string{"file_path", "pattern", "command", "commandline", "path", "query", "description", "url"}
+// The keys are lowercase because agy spells its parameters in PascalCase (Path, CommandLine) and
+// opencode in camelCase (filePath); toolArg folds case so one list serves every decoder.
+var toolArgKeys = []string{"file_path", "filepath", "pattern", "command", "commandline", "path", "query", "description", "url"}
 
 // arg is the one input value worth showing next to the tool's name.
 func (b contentBlock) arg() string {
@@ -87,7 +89,7 @@ func toolArg(in map[string]any) string {
 			continue
 		}
 		val = flattenLines(val)
-		if key == "file_path" || key == "path" {
+		if key == "file_path" || key == "filepath" || key == "path" {
 			val = shortPath(val)
 		}
 		return clampRunes(val)
@@ -214,4 +216,49 @@ func (e streamEvent) progress() string {
 		return b.Name
 	}
 	return ""
+}
+
+// firstObject pulls the answer out of output that may carry prose around it, and reports where it
+// starts. Decoding starts at each top-level brace in turn. An object with nothing after it but
+// whitespace and a closing fence is the answer; failing that, the first object that decodes is, so a
+// `{}` quoted in prose ahead of the answer cannot shadow it. An empty `{}` is never preferred over an
+// object with content, so one quoted in prose after the answer cannot shadow it either. An incomplete
+// tail means the answer was cut off, and nothing is returned: a nested object inside it, or a prose `{}`
+// ahead of it, would otherwise come back looking like the whole answer and skip the retry. Shared by the
+// two executors with no --json-schema, codex and opencode.
+func firstObject(raw string) (json.RawMessage, int, bool) {
+	var first, firstFull json.RawMessage
+	firstAt, firstFullAt := 0, 0
+	for i := 0; i < len(raw); i++ {
+		if raw[i] != '{' {
+			continue
+		}
+		dec := json.NewDecoder(strings.NewReader(raw[i:]))
+		var out json.RawMessage
+		err := dec.Decode(&out)
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			// a valid JSON prefix running to the end is a truncated answer, so nothing before it is one
+			return nil, 0, false
+		}
+		if err != nil {
+			continue
+		}
+		end := i + int(dec.InputOffset())
+		full := strings.TrimSpace(string(out[1:len(out)-1])) != ""
+		trailing := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(raw[end:]), "```")) == ""
+		if trailing && (full || firstFull == nil) {
+			return out, i, true
+		}
+		if first == nil {
+			first, firstAt = out, i
+		}
+		if full && firstFull == nil {
+			firstFull, firstFullAt = out, i
+		}
+		i = end - 1 // a nested object is part of this one, never an answer of its own
+	}
+	if firstFull != nil {
+		return firstFull, firstFullAt, true
+	}
+	return first, firstAt, first != nil
 }

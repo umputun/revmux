@@ -242,10 +242,10 @@ failing process to have something to order against. The `fail` helper mode exist
 
 ### Shared base, thin executors
 
-`Claude`, `Codex` and `Agy` all need the same run loop, idle watchdog, process-group teardown and line reader.
+`Claude`, `Codex`, `Agy` and `Opencode` all need the same run loop, idle watchdog, process-group teardown and line reader.
 Duplicating that gives near-identical `Run` bodies, which `dupl` will fail in lint.
 
-Put the shared machinery on an unexported `proc` struct that all three embed.
+Put the shared machinery on an unexported `proc` struct that all four embed.
 Each executor supplies only its own `args()` and its own output parsing.
 Model and effort belong on the **per-run request**, not on construction-time options —
 a single executor instance has to serve roster entries with different models.
@@ -430,7 +430,7 @@ Measured against agy 1.5.16. agy is a peer executor on the shared `proc`, like t
   Measured at 83s on `gemini-3.8-flash-medium` and 125s on `gemini-4-neon-high`, where a second step was
   killed at 2m and retried.
   revmux does not tail anything for agy, so the composition root hands the agy executor a 5m idle timeout
-  (`options.agyOpts`) whenever `idle-timeout` came from the built-in default; claude and codex keep 2m, so a
+  (`options.quietOpts`) whenever `idle-timeout` came from the built-in default; claude and codex keep 2m, so a
   hang in either is still caught there. An explicit flag or config value wins for every executor.
   `Agy.Run` emits the value it runs under as `EventInfo`, which keeps it out of the stagger gate and puts
   it in `events.jsonl`, since `revmux config` reports the knob and not the per-executor result.
@@ -444,10 +444,56 @@ Measured against agy 1.5.16. agy is a peer executor on the shared `proc`, like t
   a failed run reports `result.error` as `EventInfo` and degrades through the no-answer path.
 - There is no session-persistence flag, so every run is a saved agy conversation.
 
+### opencode differences
+
+Measured against opencode 1.18.23 on `openrouter/deepseek/deepseek-v4-flash`. opencode is a peer
+executor on the shared `proc`, and it is the one that fronts many providers, so its model string is
+opencode's own `provider/model` after the first slash: `opencode/openrouter/deepseek/deepseek-v4-flash`.
+
+- **`opencode run` reads the prompt from stdin when stdin is not a TTY**, so the prompt never reaches argv.
+- `--format json` writes one event per line: `step_start`, `reasoning`, `text`, `tool_use`, `step_finish`
+  and `error`. **A part arrives once it is complete, never as deltas**, so a text or reasoning part is one
+  log line as it stands.
+- **There is no `--json-schema`.** The executor appends `CodexOutputContract`, and the answer is the
+  latest `text` part of the final step holding a JSON object, extracted by the same `firstObject` codex
+  uses. `step_start`, `tool_use` and `error` clear it, so an object in an earlier step's narration cannot make a stall or a
+  truncated final step look answered and skip the retry. deepseek
+  wraps it in a ```` ```json ```` fence and sometimes puts a sentence before it in the same part; the
+  sentence is emitted and the fence and the object are not. `archivedPrompt` gives opencode the output
+  contract for the same reason it gives codex one.
+- **`--thinking` puts `reasoning` parts on the stream, and they are the only narration there is.** A run
+  told to answer with nothing but JSON writes no other prose. The part is raw reasoning rather than a
+  summary, a paragraph per step, so only its first line is emitted, the same cut codex's `rolloutTitle`
+  makes.
+- A `reasoning` part lands after the step's tool calls rather than before them, so the log reads tool
+  then thought within one step. That is the CLI's order and is not reshuffled.
+- Each `step_finish` carries `tokens.total`, which already includes cache reads (measured
+  `11006 + 3 + 19 + 1536 = 12564`), so `Result.Tokens` is the sum of every step's total.
+- **No event names the model.** `ActualModel` stays empty rather than echoing the request back as if it
+  were confirmed; the report then shows the requested model alone.
+- `--variant` carries the effort, and its values are provider-specific; `high` was accepted on deepseek.
+- **Permissions travel in `OPENCODE_CONFIG_CONTENT`**, the inline config opencode merges over the
+  user's, since no flag sets them. That is what `runSpec.env` exists for.
+  `edit: deny` removes the edit, write and patch tools from the agent's toolset — asked to create a file,
+  it reached for a Bash redirect instead, the same exposure as claude's Bash. `task: deny` removes
+  subagents.
+- **A headless run auto-rejects anything left at `ask`** (stderr says `permission requested: bash (ls);
+  auto-rejecting`) and the `tool_use` part comes back with `status: error`. It does not hang, but the
+  reviewer narrows silently, so the config allows `bash`, `webfetch`, `external_directory` and
+  `doom_loop` outright, and an errored `tool_use` goes out as `EventInfo` with its error text.
+  `external_directory` is what a worktree review reading a task directory outside it needs.
+- `--pure` drops the user's opencode plugins; MCP servers in the user's config still load, since the
+  inline config merges rather than replaces.
+- An API failure is an `error` event with `error.data.message` and exit 1, and it goes out as `EventInfo`.
+  A 401 from an expired key was captured; no rate limit has been, so no pattern is matched.
+- opencode shares agy's blind window — a thinking step writes nothing until it is done — and gets the same
+  5m idle timeout through `options.quietOpts`, with the value emitted as `EventInfo`.
+- Every run is a saved opencode session; there is no flag to turn that off.
+
 ### Error and limit patterns
 
 claude gets its rate-limit signal from the typed `rate_limit_event`, so string matching is only needed for codex.
-agy has neither, see above.
+agy and opencode have neither, see above.
 Where patterns are used, tier them: **retry → limit → error**.
 
 - Retry tier covers transient server hiccups: `API Error: 529`, `502`, `503`, `504`.

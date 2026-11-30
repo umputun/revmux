@@ -1098,6 +1098,7 @@ func TestRunOpts_runnerFactory(t *testing.T) {
 			{"claude", pipeline.RunnerSpec{Executor: "claude"}, &executor.Claude{}},
 			{"codex", pipeline.RunnerSpec{Executor: "codex"}, &executor.Codex{}},
 			{"agy", pipeline.RunnerSpec{Executor: "agy"}, &executor.Agy{}},
+			{"opencode", pipeline.RunnerSpec{Executor: "opencode"}, &executor.Opencode{}},
 			{"empty defaults to claude", pipeline.RunnerSpec{}, &executor.Claude{}},
 		}
 
@@ -1118,7 +1119,8 @@ func TestRunOpts_runnerFactory(t *testing.T) {
 			name, origin, executor string
 			want                   time.Duration
 		}{
-			{name: "agy on the default", origin: originDefault, executor: "agy", want: agyIdleTimeout},
+			{name: "agy on the default", origin: originDefault, executor: "agy", want: quietIdleTimeout},
+			{name: "opencode on the default", origin: originDefault, executor: "opencode", want: quietIdleTimeout},
 			{name: "claude on the default", origin: originDefault, executor: "claude", want: 2 * time.Minute},
 			{name: "codex on the default", origin: originDefault, executor: "codex", want: 2 * time.Minute},
 			{name: "agy with a flag", origin: originFlag, executor: "agy", want: 2 * time.Minute},
@@ -1152,7 +1154,7 @@ func TestRunOpts_runnerFactory(t *testing.T) {
 				require.NoError(t, err)
 
 				assert.Equal(t, []time.Duration{tt.want}, armed)
-				if tt.executor == "agy" {
+				if tt.executor == "agy" || tt.executor == "opencode" {
 					assert.Contains(t, info, "idle timeout: "+tt.want.String())
 				}
 			})

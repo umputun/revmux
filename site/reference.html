@@ -139,7 +139,7 @@
               <tr><td>--no-tui</td><td></td><td class="prose">disable the terminal UI</td></tr>
               <tr><td>--markdown</td><td></td><td class="prose">write the report as markdown instead of JSON</td></tr>
               <tr><td>--preserve-anthropic-api-key</td><td></td><td class="prose">pass <code>ANTHROPIC_API_KEY</code> to the model CLIs</td></tr>
-              <tr><td>--idle-timeout=&lt;d&gt;</td><td>2m</td><td class="prose">kill and retry an agent after this long with no output; 5m for an agy agent when unset. Also a <a href="#knobs">config key</a></td></tr>
+              <tr><td>--idle-timeout=&lt;d&gt;</td><td>2m</td><td class="prose">kill and retry an agent after this long with no output; 5m for an agy or opencode agent when unset. Also a <a href="#knobs">config key</a></td></tr>
               <tr><td>--hard-timeout=&lt;d&gt;</td><td>20m</td><td class="prose">kill an agent after this long, per attempt. Also a config key</td></tr>
               <tr><td>--stagger-delay=&lt;d&gt;</td><td>30s</td><td class="prose">how long to wait for the first agent before releasing the rest. Also a config key</td></tr>
               <tr><td>--max-parallel=&lt;n&gt;</td><td>6</td><td class="prose">how many agents run at once. Also a config key</td></tr>
@@ -170,7 +170,7 @@
               <tr><th>key</th><th>default</th><th>description</th></tr>
             </thead>
             <tbody>
-              <tr><td>idle-timeout</td><td>2m</td><td class="prose">kill and retry an agent after this long with no output; 5m for an agy agent when unset</td></tr>
+              <tr><td>idle-timeout</td><td>2m</td><td class="prose">kill and retry an agent after this long with no output; 5m for an agy or opencode agent when unset</td></tr>
               <tr><td>hard-timeout</td><td>20m</td><td class="prose">kill an agent after this long, per attempt</td></tr>
               <tr><td>stagger-delay</td><td>30s</td><td class="prose">how long to wait for the first agent before releasing the rest</td></tr>
               <tr><td>max-parallel</td><td>6</td><td class="prose">how many agents run at once</td></tr>
@@ -304,6 +304,9 @@ claude/opus:high         fully specified
 codex/gpt-6.2-sol          effort falls back to the profile's, then the binary's
 codex:high               codex's default model at high effort
 agy/gemini-4-neon:high   an agy model family at one of its efforts
+opencode/openrouter/deepseek/deepseek-v4-flash:high
+                         opencode's own provider/model, effort as its --variant
+opencode/ollama/qwen3:8b an opencode model id with a colon of its own
 claude/                  <span class="c-crimson">refused: a second spelling of `claude`</span>
 claude/opus:hgih         <span class="c-crimson">refused: not an effort</span></pre>
         <div class="scroll-x">
@@ -312,7 +315,7 @@ claude/opus:hgih         <span class="c-crimson">refused: not an effort</span></
               <tr><th>vocabulary</th><th>values</th></tr>
             </thead>
             <tbody>
-              <tr><td>executors</td><td class="prose"><code>claude</code>, <code>codex</code>, <code>agy</code></td></tr>
+              <tr><td>executors</td><td class="prose"><code>claude</code>, <code>codex</code>, <code>agy</code>, <code>opencode</code></td></tr>
               <tr><td>efforts</td><td class="prose"><code>low</code>, <code>medium</code>, <code>high</code>, <code>xhigh</code>, <code>max</code></td></tr>
             </tbody>
           </table>

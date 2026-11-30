@@ -95,7 +95,7 @@ if [ "$HAS_AUTO_EXIT" -eq 0 ] && [ "$AUTO_EXIT" != "0" ]; then
     REVMUX_CMD="$REVMUX_CMD $(sq "--auto-exit=$AUTO_EXIT")"
 fi
 
-# **revmux spawns claude, codex and agy itself**, so resolving the revmux binary is not enough: the
+# **revmux spawns claude, codex, agy and opencode itself**, so resolving the revmux binary is not enough: the
 # overlay shell needs a PATH that reaches those too. Overlay backends (agterm, tmux display-popup,
 # kitty @ launch, zellij run) start children from a server or app process whose environment predates
 # the user's shell rc files, so a Homebrew or ~/.local/bin claude is otherwise simply not found and
@@ -106,7 +106,7 @@ fi
 # process argv where any `ps` can read it. revmux strips that variable from its children by default
 # anyway, so overlay runs use interactive subscription auth. Use headless mode for key-based auth.
 ENV_PREFIX=" $(sq "PATH=$PATH")"
-for _name in HOME XDG_CONFIG_HOME CLAUDE_CONFIG_DIR CODEX_HOME TMPDIR; do
+for _name in HOME XDG_CONFIG_HOME XDG_DATA_HOME CLAUDE_CONFIG_DIR CODEX_HOME OPENCODE_CONFIG TMPDIR; do
     if [ "${!_name+x}" = x ]; then
         ENV_PREFIX="$ENV_PREFIX $(sq "${_name}=${!_name}")"
     fi

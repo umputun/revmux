@@ -39,9 +39,9 @@ Timeouts are configurable if a run is genuinely stuck rather than slow: `--idle-
 `2m`) kills and retries an agent that has produced no output for that long, and `--hard-timeout`
 (default `20m`) caps a single attempt. Raising them makes a stalled run take longer to fail, not more
 likely to succeed.
-An `agy` agent runs under `5m` unless `idle-timeout` is set: its thinking steps write nothing until they
-finish and were measured past two minutes on a high-effort model. Each agy agent logs the value as
-`idle timeout: 5m0s`. Passing `--idle-timeout` sets every executor, agy included, to that value.
+An `agy` or `opencode` agent runs under `5m` unless `idle-timeout` is set: its thinking steps write
+nothing until they finish and were measured past two minutes on a high-effort model. Each such agent
+logs the value as `idle timeout: 5m0s`. Passing `--idle-timeout` sets every executor to that value.
 
 ## Relay the milestones while it runs
 
@@ -149,12 +149,15 @@ not the session happened to be split.
 
 ### Why the launcher forwards PATH
 
-revmux spawns `claude`, `codex` and `agy` itself, and overlay backends start children from a server process
+revmux spawns `claude`, `codex`, `agy` and `opencode` itself, and overlay backends start children from a server process
 whose environment predates the user's shell rc files. Without forwarding, every agent degrades on a
 binary that is plainly installed and the run exits `2`.
 
-`HOME`, `XDG_CONFIG_HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `TMPDIR` are forwarded for the same
-reason — they decide where the CLIs and revmux look for configuration and auth.
+`HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_CONFIG` and
+`TMPDIR` are forwarded for the same reason — they decide where the CLIs and revmux look for
+configuration and auth. opencode keeps the credentials `opencode auth login` stores under
+`XDG_DATA_HOME`; a provider key exported only in a shell rc file is not forwarded, so authenticate it
+with `opencode auth login` for overlay runs.
 
 `ANTHROPIC_API_KEY` is **not** forwarded. An `env KEY=VAL` prefix places the value in the process
 argv, where any `ps` on the machine can read it. revmux strips that variable from its children by
@@ -640,6 +643,12 @@ authenticated:
   actually run
 - `agy` — needed when a profile, a roster entry or a stage names it; of the shipped profiles only
   `comprehensive-plus` does
+- `opencode` — needed when a profile, a roster entry or a stage names it; no shipped profile does.
+  It fronts any provider opencode is authenticated for, so a local profile puts a model such as
+  deepseek beside the claude agents with `model: opencode/openrouter/deepseek/deepseek-v4-flash:high` —
+  everything after the first slash is opencode's own `provider/model`, as `opencode models` lists it,
+  and the effort goes to its `--variant`. A colon in that id (`ollama/qwen3:8b`, an OpenRouter
+  `:free`) stays part of the model unless an effort word follows it
 
 `ANTHROPIC_API_KEY` is stripped from the child environment by default so `claude` uses interactive
 subscription auth; `--preserve-anthropic-api-key` passes it through for key-based auth. `CLAUDECODE`
@@ -672,7 +681,7 @@ These also read from the config file, under the same name as the flag:
 
 | Flag | Config key | Default | Description |
 |---|---|---|---|
-| `--idle-timeout=<d>` | `idle-timeout` | `2m` | kill and retry an agent after this long with no output; `5m` for an agy agent when unset |
+| `--idle-timeout=<d>` | `idle-timeout` | `2m` | kill and retry an agent after this long with no output; `5m` for an agy or opencode agent when unset |
 | `--hard-timeout=<d>` | `hard-timeout` | `20m` | kill an agent after this long, per attempt |
 | `--stagger-delay=<d>` | `stagger-delay` | `30s` | how long to wait for the first agent before releasing the rest |
 | `--max-parallel=<n>` | `max-parallel` | `6` | how many agents run at once |

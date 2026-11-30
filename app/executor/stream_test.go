@@ -219,3 +219,34 @@ func TestClaude_Run_denialLineIsBounded(t *testing.T) {
 	assert.LessOrEqual(t, utf8.RuneCountInString(line), 2003, "and the line itself is bounded")
 	assert.True(t, strings.HasSuffix(line, "..."), "and says it was cut")
 }
+
+func TestFirstObject_viaCodex(t *testing.T) {
+	const answer = `{"findings":[{"file":"a.go"}]}`
+	tests := []struct {
+		name string
+		raw  string
+		want string // empty means no answer
+	}{
+		{name: "bare answer", raw: answer, want: answer},
+		{name: "fenced answer", raw: "```json\n" + answer + "\n```", want: answer},
+		{name: "prose {} before answer", raw: "map[string]any{} is nil.\n" + answer, want: answer},
+		{name: "prose {} after answer", raw: answer + "\n\nAn empty result would be {}", want: answer},
+		{name: "prose object before answer", raw: `e.g. {"x":1} then` + "\n" + answer, want: answer},
+		{name: "only empty objects", raw: "{} and {}", want: "{}"},
+		{name: "truncated answer after prose {}", raw: `see {} here {"findings":[`},
+		{name: "no object", raw: "nothing to report"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeFixture(t, []byte(tt.raw))
+			c := executor.NewCodex(fakeRunner("emit", path), executor.Opts{})
+			res, err := c.Run(context.Background(), executor.Request{Prompt: "x"}, discardSink())
+			require.NoError(t, err)
+			if tt.want == "" {
+				assert.Empty(t, res.StructuredOutput)
+				return
+			}
+			assert.JSONEq(t, tt.want, string(res.StructuredOutput))
+		})
+	}
+}

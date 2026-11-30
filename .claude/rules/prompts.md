@@ -81,6 +81,9 @@ belongs to neither model.
 Parsing splits on the **first** `/`, so a model whose own name carries one survives, and on the **last**
 `:`, whose suffix must be a real effort rather than being folded into the model name — `:hgih` is a load
 error, not a typo that silently becomes part of a model nobody checks.
+opencode is the one exception: its own model ids carry colons (`ollama/qwen3:8b`, OpenRouter's `:free`),
+so under `opencode/` a suffix that is no effort word stays part of the model, and a typo there fails at
+launch rather than at load.
 
 ### Agent color
 
@@ -204,7 +207,7 @@ See `.claude/rules/pipeline.md`.
 
 ### Executor and lens are orthogonal
 
-A `model:` names `claude`, `codex` or `agy` and nothing else.
+A `model:` names `claude`, `codex`, `agy` or `opencode` and nothing else.
 Anything else is a **load-time** error with a clear message, never a runtime surprise.
 
 There is no codex-specific prompt file and no per-entry prompt-path override.
@@ -396,7 +399,7 @@ the `revmux config` payload, where an untagged field would emit `URL` rather tha
 - every lens named by a roster entry exists
 - every stage named by a profile's `stages:` block is one the pipeline dispatches — `synthesis` or
   `verify`, not merely a `prompts/*.md` that loaded
-- every `model:` parses: the binary is `claude`, `codex` or `agy`, and an effort suffix is one of `low`,
+- every `model:` parses: the binary is `claude`, `codex`, `agy` or `opencode`, and an effort suffix is one of `low`,
   `medium`, `high`, `xhigh`, `max`. `parseRunner` is the only way a runner is built, so it is the only
   place either vocabulary is checked — a second check elsewhere is unreachable code pretending to guard
 - `color`, when present, is an ANSI-16 name (`red`, `bright-blue`, …) or `#RRGGBB`

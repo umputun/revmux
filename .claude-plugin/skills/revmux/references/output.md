@@ -49,7 +49,7 @@ find's is the sum of its agents', so the entries add up to the run total exactly
 entry. The report's `stats.stages` lists every stage that ran, with the run total in `stats.tokens`, and
 `manifest.json` repeats it as its top-level `stages`, with the run total in its top-level `tokens`. A stage snapshot is written as its own stage finishes, so it lists only the stages
 done by then, and its entries add up to its own `stats.tokens`. Counts are not the same quantity across executors, and find's may add up
-claude, codex and agy agents together, so compare stage counts only within one executor.
+claude, codex, agy and opencode agents together, so compare stage counts only within one executor.
 
 ## Check `sources` before reading `findings`
 
@@ -76,6 +76,7 @@ settles which: the round's `agents/<name>.*` tee is a few bytes when it could no
 
 `requested_model` vs `actual_model`: `claude --model` can be silently ignored, so a model pin is a
 claim until read back. A mismatch does not invalidate the review but explains a shallow one.
+An empty `actual_model` on an opencode agent is not a mismatch: its stream names no model.
 
 ## Findings
 

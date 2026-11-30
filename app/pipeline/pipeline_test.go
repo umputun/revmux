@@ -897,3 +897,20 @@ func (b *syncBuffer) isClosed() bool {
 	defer b.mu.Unlock()
 	return b.closed
 }
+
+func TestArchivedPrompt(t *testing.T) {
+	schema := finding.FinderSchema()
+	tests := []struct {
+		exec, want string
+	}{
+		{"claude", "p" + executor.NarrationContract(schema)},
+		{"agy", "p" + executor.NarrationContract(schema)},
+		{"codex", "p" + executor.CodexOutputContract(schema)},
+		{"opencode", "p" + executor.CodexOutputContract(schema)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.exec, func(t *testing.T) {
+			assert.Equal(t, tt.want, archivedPrompt(tt.exec, "p", schema), "the archive holds what the process received")
+		})
+	}
+}
