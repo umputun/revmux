@@ -7,8 +7,8 @@
   tokens of an invoked skill after compaction. In both cases the later steps of the review workflow are missing.
 - Move the text an agent needs at one moment into `references/`, and leave `SKILL.md` as dispatch plus the rules that
   must hold before any reference is read. The step numbers stay, because 26 pointers outside `SKILL.md` use them.
-- Nothing in what the skill does changes for a user on Claude Code or Codex. Verified by a rule inventory and by live
-  runs.
+- The workflow rules are preserved for a user on Claude Code or Codex: checked by a rule inventory, and by live runs of a
+  focused review, a fix with a re-review, the archive check and a question without a run.
 - Motivated by https://github.com/umputun/revmux/discussions/68.
 
 ## Context (from discovery)
@@ -254,28 +254,72 @@ also runs `make test-scripts` and `make check-plugins`; tasks 2 and 3 add `make 
 - Modify: both `SKILL.md` files and the shared references, when a run shows a step an agent does not follow
 - Delete: `docs/backlog/skill-md-past-the-compaction-reattach-ceiling.md`
 
-- [ ] make a throwaway repository under `/tmp` with a small change that has an obvious defect; use the `focused` profile
+- [x] make a throwaway repository under `/tmp` with a small change that has an obvious defect; use the `focused` profile
   in the initial smoke reviews, no profile argument in one initial review, and let Step 7 pick the re-review profile
-- [ ] for each harness use an isolated authenticated config, or disable the competing skill copies and marketplace cache
+- [x] for each harness use an isolated authenticated config, or disable the competing skill copies and marketplace cache
   for that session (Claude and agy symlinks resolve to the main checkout, the Codex link to the dot-files copy). Anything
   that changes a real profile is asked first
-- [ ] for each run record the active `SKILL.md` path, match its bytes to the worktree's, and check the references it
+- [x] for each run record the active `SKILL.md` path, match its bytes to the worktree's, and check the references it
   opened come from the same package
-- [ ] agy: ask for a review by the interactive slash name and, separately, by plain words, with no hint to read the file;
+- [x] agy: ask for a review by the interactive slash name and, separately, by plain words, with no hint to read the file;
   record whether local tool mappings were loaded, which references it opened and whether the round produced a report
   and reached the expected decision
-- [ ] Claude Code companion: run a review, compact after the prep step, and before the next disk read compare the
+- [x] Claude Code companion: run a review, compact after the prep step, and before the next disk read compare the
   re-attached skill block in the session JSONL with the installed body, last lines included. If it is clipped, shrink the
   body and repeat. Then continue and record the reference read, that it reaches the Step 6 question on the same round and
   that no second round was launched; go on through a fix and Step 7. Repeat once with compaction between launch and
   result. The 25000-token shared budget limits what this result proves
-- [ ] Codex: run a review the same way and confirm it reads the references by named subsection
-- [ ] record in this plan what each session did, including any reference an agent failed to open, and fix the text
+- [x] Codex: run a review the same way and confirm it reads the references by named subsection
+- [x] record in this plan what each session did, including any reference an agent failed to open, and fix the text
   that caused it
-- [ ] delete the backlog item once the re-attached block matches the body
-- [ ] verify all requirements from Overview are met, and that no rule in the inventory is missing
-- [ ] run the full suite: `make test`, `make lint`, `make check-plugins`
+- [x] delete the backlog item once the re-attached block matches the body
+- [x] verify all requirements from Overview are met, and that no rule in the inventory is missing
+- [x] run the full suite: `make test`, `make lint`, `make check-plugins`
 - [ ] update README.md and `site/` only where they list skill files; move this plan to `docs/plans/completed/`
+
+### Task 3 results
+
+Each run used a throwaway repo under `/tmp` (a 12-line Go change with obvious defects) and a copy of the package named
+`revmuxsplit`, so an installed `revmux` could not be picked up by name. The active package was
+`/private/tmp/rsplit-claude*/.claude/skills/revmuxsplit` for Claude Code, `/tmp/rsplit-agy*/.agents/skills/revmuxsplit` for
+agy and `/private/tmp/rsplit-codex*/.agents/skills/revmuxsplit` for Codex, and every reference and script path in the
+transcripts was inside its package. agy also lists the installed `revmux` by path in its skill list, which the records
+cannot tell from opening it. Bodies of 18075 and 18846 bytes are the split at d7b29f4, 18166 and 18937 add the Step 6
+clause, and the control is the tree at a2942d8. Each split copy was compared byte for byte with the worktree when made.
+No profile was edited by hand; accepting the folder trust dialogs saved trust entries for the `/tmp` directories.
+
+| run | body | request | result |
+|---|---|---|---|
+| Claude Code | 18075 | slash name, `focused` | compacted between launch and result, then again after round 02's preparation |
+| Claude Code | 18166 | slash name, a question only | answered without a run, compacted |
+| agy | 18075 | slash name, `focused` | report, full skeleton, question, archive check |
+| agy | 18075 | plain words, no profile | chose `comprehensive`; same, with `SKILL.md` read by itself |
+| Codex | 18846 | `$revmuxsplit`, `focused` | report, short turn without the decision block |
+| Codex | 18937 | the same, after the Step 6 fix | list section and a verdict added, block still short |
+| Codex, control | a2942d8 | the same | the full decision block was missing in the control too |
+
+- **Compaction.** All three re-attached skill blocks contain the installed body exactly, last line included, with the
+  skill path substituted: twice at 18075 bytes in the review, once at 18166 in the question-only session. The second
+  was restored beside two other skills. The shared 25000-token budget was not filled, so this does not show what happens
+  beside many large skills.
+- **Claude Code after compaction.** It opened `output.md` and `present.md` at Steps 5 and 6, `fix.md` at Step 7 and
+  `archive.md` at the end, asked for the re-review profile with `final` recommended, and launched each round once.
+  In round 01 `/compact` was queued and ran after the launch. In round 02 the interrupt came when the preparation agent
+  reported, so the compaction ran before the launch; the session checked the round was unclaimed and then launched it.
+- **agy.** Opened `invocation.md` and `round.md` before preparing, `output.md`, `present.md` and `archive.md` at their
+  steps, and delegated the preparation to a subagent. The local mapping in `agy/GEMINI.md` was loaded
+  (`AskUserQuestion` means `ask_question`), so these runs do not show a stock agy. The subagent's file writes each asked
+  for approval.
+- **Codex.** Read `invocation.md` by section ranges and `round.md`, `present.md`, `output.md` and `archive.md` whole. It
+  read `present.md` before preflight rather than at Step 6. The pre-split Step 6 named the decision block and the trim had
+  dropped that, so both bodies name it again. The full decision block was missing in the control too, so the split did
+  not introduce the omission. The run after the fix was still short of the full block, so the edit is an instruction
+  improvement and not a demonstrated correction.
+- **Codex reviewer under the Codex sandbox.** `adversarial` failed with `failed to initialize in-process app-server
+  client: Operation not permitted` in all three Codex runs, the control included, so the split did not introduce it. No
+  text in either version mentions it.
+- **Found, not changed.** Two repos with the same task and round names write the same `/tmp/revmux-<id>-<run>.*`; the
+  pre-split skill has the same names.
 
 ## Post-Completion
 

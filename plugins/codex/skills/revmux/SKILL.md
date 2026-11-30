@@ -281,8 +281,9 @@ lens names and is informational. One agent flagging under two lenses is still on
 
 ### Step 6: Present, then propose
 
-**Read `references/present.md` now, and write the turn to its code-review skeleton**, with its tags and its
-outcome table. Ask with `request_user_input` when available, the recommendation first and marked
+**Read `references/present.md` now, even if read earlier, and write the turn to its code-review skeleton**:
+every part in order, ending on the decision block and then the question, with its tags and outcome table.
+Ask with `request_user_input` when available, the recommendation first and marked
 `(Recommended)`. Otherwise ask one concise question and stop.
 
 **Never start fixing because the findings look clear.** A review produces findings; editing is a
