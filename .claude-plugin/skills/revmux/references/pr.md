@@ -26,8 +26,8 @@ gh pr view <n> --repo <owner/repo> --json \
    number,title,body,url,state,isDraft,headRefName,baseRefName,additions,deletions,changedFiles
 ```
 
-Record `url`, `headRefName` and `baseRefName`. Step 2 of SKILL.md writes all three into `task.md`, and a
-pull request is the one review subject where they need no guessing.
+Record `url` and `headRefName` for `task.md`, and `baseRefName` to compute the merge base that is stored as
+`base`. A pull request is the one review subject where they need no guessing.
 
 A draft PR is a review the author did not ask for yet. Say so and let the user decide rather than
 reviewing it silently.
@@ -83,14 +83,13 @@ Two roots, and a PR review is where confusing them costs the most:
 | where the agents run their commands and read files | `--workdir` |
 | the project config layer `./.revmux/`, and the `--tasks-dir` default | the process working directory |
 
-So cd nowhere, and hand the worktree over as a flag:
-
-Launch by SKILL.md Step 4: background it, keep stdout and stderr in separate files, and wait for the run's
-own completion before reading the report.
+So cd nowhere, and hand the worktree over as a flag. Once section 4's round passes Step 2's checks, launch by
+SKILL.md Step 4 with the task and run names the preparation returned: background it, keep stdout and stderr
+in separate files, and wait for the run's own completion before reading the report.
 
 ```bash
-revmux --task pr-<n> --run 01-initial --workdir "$workdir" --no-tui \
-       > /tmp/revmux-pr-<n>-01-initial.json 2> /tmp/revmux-pr-<n>-01-initial.log
+revmux --task <task> --run <run> --workdir "$workdir" --no-tui \
+       > /tmp/revmux-<task>-<run>.json 2> /tmp/revmux-<task>-<run>.log
 ```
 
 Two things follow from that, and together they are the whole reason for the rule:
@@ -112,23 +111,29 @@ Two things follow from that, and together they are the whole reason for the rule
 
 ## 4. Write the round's context
 
-Task and round naming is `task-dir.md` and a PR changes none of it. What a PR changes is that the
-identifiers are already in hand:
+**The round is prepared by SKILL.md Step 2: read `references/round.md`, and hand its whole brief to one
+subagent with the differences below.** Its write and refusal rules stand, and so do Step 2's checks on what
+comes back, before anything is launched. Task and round naming is `task-dir.md` and a PR changes none of it.
+What a PR changes is that the identifiers are already in hand, and that two checkouts are in play:
 
-- **match before deriving.** `revmux config | jq '.paths.tasks'`, on the `url` from step 1. A PR
+- **two checkouts, as absolute paths.** The subagent's git commands run in `$workdir`. `revmux` and
+  `task-state.sh` run in the session's own checkout, with this session's roots.
+- **match before deriving.** `revmux config | jq '.paths.tasks'`, on the exact `url` from step 1 and on
+  nothing else, in place of the brief's branch and description fallbacks. A PR
   reviewed before is a task with rounds under it; deriving `pr-<n>` when the recorded id was something
   else forks the history and the new round runs with none.
 - **`task.md`** — `description` from the PR title, `url`, `branch` from `headRefName`, `base` from
   `merge_base`. revmux stores these and resolves none of them.
 - **`scope.md`** — the agents run in the worktree, so write the plain form and no `-C`:
-  `git diff <merge_base>...<head_sha>`, both as hashes. `git -C <path> diff` breaks the child's permission prefix match for
+  `git diff <merge_base>...<head_sha>`, both as hashes, and leave out the brief's two read-at-target
+  lines. `git -C <path> diff` breaks the child's permission prefix match for
   the reason `task-dir.md` gives, and `--workdir` has already put the agent in the right tree. Say the
   scale from `additions`/`deletions`/`changedFiles`, and name the files worth reading in full.
 - **`goal.md`** — the PR title and body are the author's own statement of intent, which is what this
   file wants and what the `impl` lens reviews against. Add the linked issue's requirement when there is
   one. A PR body that says nothing is a reason to omit the file, not to paraphrase the diff into it.
 - **`context/`** — the PR description in full, the discussion, and any earlier review comments, each as
-  its own file: `gh pr view <n> --json comments,reviews` and
+  its own file: `gh pr view <n> --repo <owner/repo> --json comments,reviews` and
   `gh api repos/<owner/repo>/pulls/<n>/comments` for the inline ones. Curate — every file is a tool call
   an agent may spend.
 
@@ -152,7 +157,8 @@ nothing in this flow writes to it — look at what is there before forcing past 
 
 Step 5 removed both the branch and the worktree, so a second round repeats step 2 verbatim: fetch the
 head again, add the worktree again, recompute `merge_base` — the base moves too. Then a new round on the
-**same** task, with its own `scope.md` naming the new commits and the range they land in.
+**same** task, prepared by section 4 and launched by section 3, with its own `scope.md` naming the new
+commits and the range they land in.
 
 **The loop is not available for a pull request.** It commits, and a fetched PR branch is somebody
 else's — `loop.md` refuses it and offers a single re-review round instead. That is the right answer

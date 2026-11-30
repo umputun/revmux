@@ -252,10 +252,11 @@ the `input/` across.
 
 | Code | Meaning |
 |---|---|
-| `3` | launcher failure — revmux never ran, or the overlay died before it finished |
+| `3` | launcher failure — the overlay failed to start or did not return revmux's exit code |
 | `127` | revmux not installed |
 
-`3` is the one to retry: no review happened. A launcher must never exit `0`, `1` or `2`, since a
+On `3`, check the round's archive before retrying: a completed report there is recovered (above), not
+re-run. `0`, `1` and `2` are only ever revmux's own, passed through: a launcher failure never uses them, since a
 caller is told not to re-run on `1`.
 
 **Exit `1` is success with findings. It is not a failure and must never be retried as one.** This is

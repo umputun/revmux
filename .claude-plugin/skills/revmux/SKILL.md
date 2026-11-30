@@ -144,9 +144,8 @@ here at Step 5. **A filed item** goes through `references/triage.md`, which **re
 hands back at Step 5. A bare number goes through the probe in the table first; one that turns out to be a pull
 request is `pr.md`, whatever the user called it.
 
-Ask only when genuinely ambiguous: a feature branch with uncommitted work is the standard case, here and
-at the headless-versus-overlay choice in Step 4. **The question is always this session's, never a
-subagent's**.
+Ask only when the scope is genuinely ambiguous: a feature branch with uncommitted work is the standard
+case. **The question is always this session's, never a subagent's**.
 
 ### Step 2: Prepare the round — in a subagent
 
@@ -155,7 +154,7 @@ whole brief with the resolved scope from Step 1.
 
 **Expand every path before handing the brief over.** The subagent does not have this skill loaded, so
 `${CLAUDE_SKILL_DIR}` means nothing in its shell — substitute the resolved absolute path into the brief's text
-rather than passing the variable through.
+rather than passing the variable through, or its `task-state.sh` step silently runs nothing.
 
 **Say one line first, then spawn it:** `Preparing the round for <what is being reviewed>…` — the
 subject in the user's own terms. Then nothing further until the subagent returns.
@@ -203,7 +202,7 @@ and its `--tasks-dir`, in both forms; the checkout is removed once the completio
 
 **Before yielding, tell the user three things:**
 
-1. what is running (task, profile, roster size) and the rough duration
+1. what is running (task, profile, roster size) and the rough duration, typically 3-15 minutes
 2. the stderr log path, and that `tail -f <path>` shows live per-agent progress
 3. that they can ask for status any time
 
@@ -235,8 +234,8 @@ screen" and "Exit codes". Do not pass `--no-tui`; the script rejects it.
 - it blocks for the whole review, so background it and wait for the completion notification
 - **no progress feed, and none of the three-things announcement.** Say what is running in one line and
   yield.
-- its exit codes: `0`/`1`/`2` are revmux's, `3` is a launcher failure where no review happened — that is
-  the one to retry, `127` is revmux not installed.
+- its exit codes: `0`/`1`/`2` are revmux's, `3` is a launcher failure: check the round's archive
+  before retrying and recover a completed report; `127` is revmux not installed.
 
 **Choose headless** unless the user asked to watch or is clearly at the terminal.
 

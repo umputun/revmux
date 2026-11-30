@@ -154,9 +154,8 @@ here at Step 5. **A filed item** goes through `references/triage.md`, which **re
 hands back at Step 5. A bare number goes through the probe in the table first; one that turns out to be a pull
 request is `pr.md`, whatever the user called it.
 
-Ask only when genuinely ambiguous: a feature branch with uncommitted work is the standard case, here and
-at the headless-versus-overlay choice in Step 4. **The question is always this session's, never a
-subagent's**.
+Ask only when the scope is genuinely ambiguous: a feature branch with uncommitted work is the standard
+case. **The question is always this session's, never a subagent's**.
 
 ### Step 2: Prepare the round — in a subagent
 
@@ -214,7 +213,7 @@ and its `--tasks-dir`, in both forms; the checkout is removed once the completio
 
 **Before yielding, tell the user three things:**
 
-1. what is running (task, profile, roster size) and the rough duration
+1. what is running (task, profile, roster size) and the rough duration, typically 3-15 minutes
 2. the stderr log path, and that `tail -f <path>` shows live per-agent progress
 3. that they can ask for status any time
 
@@ -230,7 +229,7 @@ tail -n +1 -F <round_dir>/events.jsonl \
 ```
 
 Use `write_stdin` to read new output with waits no longer than 60 seconds. When the review session exits,
-send Ctrl-C to the tail session.
+send Ctrl-C to the tail session, since `tail -F` never ends by itself.
 
 **Speak at most once a minute, and only about what happened.** Fold every event since the last relay into
 one short line. A retry, a degrade or a rate limit goes out when it arrives. No heartbeat, no "no change",
@@ -248,8 +247,8 @@ screen" and "Exit codes". Do not pass `--no-tui`; the script rejects it.
 - it blocks for the whole review, so launch it as a yielded command session and wait on that same session
 - **no progress feed, and none of the three-things announcement.** Say what is running in one line and
   yield.
-- its exit codes: `0`/`1`/`2` are revmux's, `3` is a launcher failure where no review happened — that is
-  the one to retry, `127` is revmux not installed.
+- its exit codes: `0`/`1`/`2` are revmux's, `3` is a launcher failure: check the round's archive
+  before retrying and recover a completed report; `127` is revmux not installed.
 
 **Choose headless** unless the user asked to watch or is clearly at the terminal.
 
