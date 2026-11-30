@@ -188,37 +188,37 @@ also runs `make test-scripts` and `make check-plugins`; tasks 2 and 3 add `make 
 - Modify: `.claude-plugin/skills/revmux/references/{invocation,present,triage,loop,pr}.md`
 - Modify: `plugins/codex/skills/revmux/references/{invocation,present,triage,loop,pr}.md`
 
-- [ ] write the rule inventory of both old `SKILL.md` files (every rule, gate, default and exception, with line,
+- [x] write the rule inventory of both old `SKILL.md` files (every rule, gate, default and exception, with line,
   including Codex's yielded waiter and cleanup and its question fallback, and Step 0.5's profile consent and skip cases)
   to `/tmp/rr-revmux-68-inventory.md`, and mark where each ends up
-- [ ] create the four references from the moved text, harness-neutral, with the placeholder form `triage.md` uses for
+- [x] create the four references from the moved text, harness-neutral, with the placeholder form `triage.md` uses for
   resolved paths; `fix.md` gets separate headings for the pre-commit checks, opening the next round and the re-review
   profile
-- [ ] cut the kept text to the agreed list (line numbers of the old Claude file): 10-21 one sentence on who does what;
+- [x] cut the kept text to the agreed list (line numbers of the old Claude file): 10-21 one sentence on who does what;
   55-69 and 74-91 the repeated explanations, keeping every decision, exit code, separate stream, background and event
   rule, the trust rule and its PR exception, and the helper flag differences; 151-165 and 195-221 the explanations,
   keeping consent and skip cases, the pinned shortstat, the staged and path exceptions, the probe order and who asks;
   225-244 and 333-342 the tool-call count, timing history and stall argument; 358-389 and 410-442 the "otherwise they
   sit" and "user turns off" lines, keeping the three announcements, the event cadence, no idle heartbeat and the
   watcher cleanup
-- [ ] move Step 6's outcome table and tag format into `present.md` under a code-review heading, and the Step 0
+- [x] move Step 6's outcome table and tag format into `present.md` under a code-review heading, and the Step 0
   rationale, install block and worktree notice, Step 3's user-words mapping and Step 4's repeated prose into
   `invocation.md`
-- [ ] rewrite both `SKILL.md` files as dispatch plus the order constraints above, stubs and gates first; keep the seven
+- [x] rewrite both `SKILL.md` files as dispatch plus the order constraints above, stubs and gates first; keep the seven
   non-negotiables and the step numbers; drop the example sessions, moving any fact found nowhere else into its step
-- [ ] add a contents list to each edited or new reference over 100 lines, and check by grep that every named heading and
+- [x] add a contents list to each edited or new reference over 100 lines, and check by grep that every named heading and
   every reference path in `SKILL.md` exists
-- [ ] retarget every pointer inside the skill trees: `present.md:5` and `:74`, `triage.md:177-179`, `loop.md:99` and
+- [x] retarget every pointer inside the skill trees: `present.md:5` and `:74`, `triage.md:177-179`, `loop.md:99` and
   `:129`, the 26 "Step N" references
-- [ ] carry the launch-mode and completion rules into the PR and triage entries before their own launch examples
+- [x] carry the launch-mode and completion rules into the PR and triage entries before their own launch examples
   (`triage.md:105-112` gives the command first today)
-- [ ] check each inventory entry against the new text; every entry is present, or is a duplicate already covered
-- [ ] grep both `references/` directories for
+- [x] check each inventory entry against the new text; every entry is present, or is a duplicate already covered
+- [x] grep both `references/` directories for
   `AskUserQuestion|Monitor|TaskStop|CLAUDE_SKILL_DIR|request_user_input|write_stdin|EnterPlanMode`; the only allowed hit is the
   example string at `present.md:73`; check "Agent" by eye
-- [ ] measure both assembled bodies with their pointers: at most 23500 bytes each, 20000 as the working target; the
+- [x] measure both assembled bodies with their pointers: at most 23500 bytes each, 20000 as the working target; the
   validator does not check this until task 2
-- [ ] run `make check-plugins`, `make lint-scripts` and `make test-scripts` - must pass before task 2
+- [x] run `make check-plugins`, `make lint-scripts` and `make test-scripts` - must pass before task 2
 
 ### Task 2: Enforce the body size and update the docs
 

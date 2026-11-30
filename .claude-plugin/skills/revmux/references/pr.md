@@ -1,5 +1,8 @@
 # Reviewing a pull request
 
+**Contents:** 1 resolve, 2 fetch into a worktree, 3 run from the session's own checkout, 4 write the context,
+5 read and clean up, 6 re-reviewing, what this half does not do.
+
 revmux fetches nothing, runs no git and checks nothing out. Getting the PR onto disk and pointing the
 review at it is this skill's half, and this file is that procedure. Entered from Step 1 when the subject
 is a pull request — "revmux pr 123", "review PR 123 with revmux", a pull-request URL.
@@ -81,6 +84,9 @@ Two roots, and a PR review is where confusing them costs the most:
 | the project config layer `./.revmux/`, and the `--tasks-dir` default | the process working directory |
 
 So cd nowhere, and hand the worktree over as a flag:
+
+Launch by SKILL.md Step 4: background it, keep stdout and stderr in separate files, and wait for the run's
+own completion before reading the report.
 
 ```bash
 revmux --task pr-<n> --run 01-initial --workdir "$workdir" --no-tui \
