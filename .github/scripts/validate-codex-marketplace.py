@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the Codex marketplace and its local plugin manifest."""
+"""Validate the Codex marketplace, its local plugin manifest, and both skill body sizes."""
 
 import json
 from pathlib import Path
@@ -15,11 +15,30 @@ ENTRY_FILES = (
     "README.md",
     "skills/revmux/agents/openai.yaml",
 )
+SKILLS = (
+    ROOT / ".claude-plugin" / "skills" / "revmux" / "SKILL.md",
+    PLUGIN_ROOT / "skills" / "revmux" / "SKILL.md",
+)
+# agy loads only the first 24000 bytes of a skill body, so text past that is never seen
+BODY_LIMIT = 23500
 
 
 def load_json(path: Path) -> dict:
     with path.open(encoding="utf-8") as stream:
         return json.load(stream)
+
+
+def check_body_size(path: Path) -> None:
+    lines = path.read_bytes().splitlines(keepends=True)
+    name = path.relative_to(ROOT)
+    assert lines and lines[0].rstrip() == b"---", f"{name}: front matter is missing"
+    for i, line in enumerate(lines[1:], start=1):
+        if line.rstrip() == b"---":
+            size = sum(len(rest) for rest in lines[i + 1 :])
+            break
+    else:
+        raise AssertionError(f"{name}: front matter is not terminated")
+    assert size <= BODY_LIMIT, f"{name}: body is {size} bytes, limit is {BODY_LIMIT}"
 
 
 def main() -> None:
@@ -72,6 +91,9 @@ def main() -> None:
     assert "~/.codex/skills/revmux" not in skill_text, (
         "Codex skill hard-codes the legacy direct-install path"
     )
+
+    for skill in SKILLS:
+        check_body_size(skill)
 
     for relative in ENTRY_FILES:
         assert (PLUGIN_ROOT / relative).is_file(), f"Codex payload is missing {relative}"

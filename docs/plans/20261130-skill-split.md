@@ -229,23 +229,23 @@ also runs `make test-scripts` and `make check-plugins`; tasks 2 and 3 add `make 
 - Modify: `plugins/codex/README.md`
 - Modify: `CLAUDE.md`
 
-- [ ] add the body-size check for both trees (at most 23500 bytes after the closing delimiter), with the file, size and
+- [x] add the body-size check for both trees (at most 23500 bytes after the closing delimiter), with the file, size and
   limit in the failure message; a missing or unterminated front matter fails naming the file
-- [ ] write the test script on one temp fixture: passes on the current tree, one failing run per tree with the previous
+- [x] write the test script on one temp fixture: passes on the current tree, one failing run per tree with the previous
   file restored between cases, and the failure text names the file and the limit, so an unrelated validator failure
   cannot pass a negative case
-- [ ] use multibyte body text and a large front matter in the fixture: whole file over the limit with the body under it
+- [x] use multibyte body text and a large front matter in the fixture: whole file over the limit with the body under it
   passes, characters under the limit with bytes over it fails; a body of exactly 23500 bytes passes and 23501 fails; an
   unterminated front matter fails
-- [ ] the test copies the validator itself into the temp tree's `.github/scripts/` and runs that copy, so no root
+- [x] the test copies the validator itself into the temp tree's `.github/scripts/` and runs that copy, so no root
   parameter is added to the validator (its `ROOT` is `Path(__file__)`-relative)
-- [ ] add the test to `make test-scripts` and confirm `make lint-scripts` accepts it
-- [ ] update `plugins/codex/README.md`: the references list (lines 8-10) and the stale differences list (lines 60-65)
-- [ ] update `CLAUDE.md`: the Test bullet (line 36, every `test-*.sh` tests a skill script against a fake `revmux`),
+- [x] add the test to `make test-scripts` and confirm `make lint-scripts` accepts it
+- [x] update `plugins/codex/README.md`: the references list (lines 8-10) and the stale differences list (lines 60-65)
+- [x] update `CLAUDE.md`: the Test bullet (line 36, every `test-*.sh` tests a skill script against a fake `revmux`),
   the profile sites (527-529, the profile table and the "the user says" mapping), the `task.md` sites (602-604, the step
   that writes it and the `paths.tasks` entry list), the absent-revmux block (639) and the references notes; update the
   `check-plugins` comment in the `Makefile` (63-65) and the validator's docstring, which list what is checked
-- [ ] run `make test`, `make lint`, `make check-plugins` - must pass before task 3
+- [x] run `make test`, `make lint`, `make check-plugins` - must pass before task 3
 
 ### Task 3: Verify with real sessions and fix the text they show to be wrong
 
