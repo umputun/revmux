@@ -32,9 +32,11 @@ If a note would be equally true of any Go project, it does not belong here.
 - Build: `make build` (output: `.bin/revmux`)
 - Install: `make install` (symlinks `.bin/revmux` into `$BINDIR`, default `/usr/local/bin`; `make uninstall` removes it)
 - Test: `make test` (race detector + coverage, excludes mocks), which runs `make test-scripts` first.
-  That target is the bash tests under `.github/scripts/test-*.sh` for the shipped skill scripts,
-  each against a fake `revmux` on a `PATH` cut down to `/usr/bin:/bin`, so on macOS the scripts run
-  under the system bash 3.2. CI runs it in the `lint-scripts` job on ubuntu, which is bash 5.
+  That target is the bash tests under `.github/scripts/test-*.sh`. The `test-task-state.sh` and
+  `test-preflight.sh` ones run the shipped skill scripts against a fake `revmux` on a `PATH` cut down to
+  `/usr/bin:/bin`, so on macOS the scripts run under the system bash 3.2.
+  `test-validate-codex-marketplace.sh` tests the marketplace validator on a copy of the plugin trees.
+  CI runs it in the `lint-scripts` job on ubuntu, which is bash 5.
 - Lint: `make lint`, which is `lint-go` plus `lint-scripts`.
   **`golangci-lint` alone is not the whole gate** — it is Go-only, and the shipped shell scripts have
   their own CI job that pipes `shellcheck` through `xargs`, so any output at all fails it, info-level
@@ -100,19 +102,19 @@ produces a binary named `revmux`, since Go names it after the last path element.
 `.claude-plugin/` and `plugins/codex/` ship the **caller** as a skill, one tree per harness.
 `.claude-plugin/marketplace.json` publishes the Claude Code package; `.agents/plugins/marketplace.json`
 publishes the Codex package from `plugins/codex/`, whose `.codex-plugin/plugin.json` declares its skill tree.
-They contain no Go and are not built; they are documentation plus four shell scripts.
+They contain no Go and are not built; they are documentation plus four shell scripts and `analyze-corpus.py`.
 The two trees carry duplicate copies of `references/` and `scripts/` on purpose — a plugin has to be
 self-contained once installed, so a shared directory is not available to them.
 **A change to one must be made to the other**, and every intended divergence is in `SKILL.md` and is a
-capability one harness has and the other does not: script-path resolution, the harness's own way of
-asking a question, and whether round preparation is delegated.
-Both hand the git measuring, the task match and the context writing to one subagent, so a dozen tool
-calls the user has no use for stay out of the session that reports the review — Claude Code through the
-Agent tool, codex through its own built-in `spawn_agent` subagents, which are on by default in 0.146.0 and
-work under `codex exec`.
-The codex text names no tool: which backend is live there is chosen by model metadata rather than by the
-`multi_agent_v2` feature flag, so it authorizes the workflow in words — "spawn one subagent", "wait", "use
-only its final summary" — and a hardcoded `collaboration.spawn_agent` would be wrong for half the models.
+capability one harness has and the other does not: script-path resolution, how a question is asked, how
+the subagent is spawned, and how the launch and the progress feed are waited on.
+Both measure the scope and its shortstat themselves and hand the diff reading, the task match and the
+context writing to one subagent, so a dozen tool calls the user has no use for stay out of the session
+that reports the review — Claude Code through the Agent tool, codex through its collaboration tool.
+The codex text names the tools it asks and waits with (`request_user_input`, `write_stdin`) and says to use
+the collaboration tool without overriding its model or effort. It hardcodes no spawn function: which
+backend is live there is chosen by model metadata rather than by the `multi_agent_v2` feature flag, so a
+hardcoded `collaboration.spawn_agent` would be wrong for half the models.
 Anything **not** rooted in such a capability is drift rather than divergence, and the review procedure —
 what gates, which profile a re-review picks, how a finding is presented — is the same text in both.
 
@@ -524,9 +526,8 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   tables on the site — `site/index.html`, `site/docs.html`, and `site/reference.html`, whose table carries
   the binaries as a column of its own — plus the prompt-tree diagram in `site/docs.html` and the
   layout block in `.claude/rules/prompts.md`.
-  Then four sites in **each** skill tree, two per file: `SKILL.md`'s profile table and its "the user
-  says" mapping, and `references/invocation.md`'s profile table and the executor count in its
-  `Environment` bullet.
+  Then three sites in **each** skill tree, all in `references/invocation.md`: the profile table, the "the
+  user says" mapping, and the executor count in its `Environment` bullet.
   That last one is the one this list exists for. It is a *count* rather than a row, so nothing about
   adding a profile draws attention to it, and `SKILL.md` points an executing agent at
   `references/invocation.md` as the authority on profiles — so a stale count there has the skill
@@ -599,9 +600,10 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   Describing `task.md` itself: `site/docs.html` (its `task.md` section **and** the `paths.tasks` sample
   payload in the `revmux config` section), the `task.md` key table in `site/reference.html`,
   `.claude/rules/prompts.md`, `references/task-dir.md` — in its
-  `task.md` example and its "Each entry carries" line — and the `SKILL.md` step that writes it.
-  Describing what a `paths.tasks` entry carries: `references/invocation.md`, and `SKILL.md`'s own
-  "Entries carry" line, which is a second place inside a file the write step already put on the list.
+  `task.md` example and its "Each entry carries" line — and the brief in `references/round.md`, whose
+  `task_file` bullet writes it.
+  Describing what a `paths.tasks` entry carries: `references/invocation.md`, and the brief's step 2, which
+  is a second place inside a file the write step already put on the list.
   Then `scripts/task-state.sh`, in both its usage header and the hardcoded
   `for key in description url branch base meta_error rounds_error` loop.
   The last four are in **both** skill trees.
@@ -612,12 +614,18 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   A **new** reference file additionally needs the `references/` line in `plugins/codex/README.md`, which
   enumerates them by name and goes stale silently — the `SKILL.md` pointer to it is what an agent
   follows, so nothing fails when that listing drops one.
+  **`SKILL.md` is the entry file and stays short.** `validate-codex-marketplace.py` refuses a body over
+  23500 bytes in either tree, inclusive, which leaves 500 bytes below the 24000 agy loads.
+  Claude Code's re-attachment after a compaction is a separate limit, 5000 tokens, and nothing checks it
+  but a live run.
+  Text an agent needs at one step goes in a reference `SKILL.md` links at the point of use.
+  A new or edited reference over 100 lines carries a contents list near its top.
   A **new script** needs the same listing, the script sentence in README's skill section, the script list in
   `site/docs.html`, and a line under
   `plugins/codex/README.md`'s requirements when it needs anything the other scripts do not.
   `ENTRY_FILES` in `.github/scripts/validate-codex-marketplace.py` is deliberately **not** one of these
   sites: it pins only the codex payload's entry files, since `diff -r` already covers `references/` and
-  `scripts/`, and the manifest and `SKILL.md` fail their own reads above it.
+  `scripts/`, and the manifest and `SKILL.md` fail their own reads and size checks above it.
   **A script exists so the knowledge in it is not re-derived per session.** `analyze-corpus.py` is the
   case that made the rule: the readings it encodes were each got wrong by hand first, and ad-hoc `jq`
   over the archive reproduces those mistakes. Anything the skill would otherwise work out from the
@@ -636,7 +644,7 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
 - **How revmux is installed is stated in twelve places across eleven files**, and every one of them leads
   with Homebrew, since that is the path a reader should take.
   The README's install section; `site/index.html` twice, in the hero copy line and in the install section;
-  `site/docs.html`'s install section; `site/llms.txt`; `SKILL.md`'s absent-revmux block, `preflight.sh`'s
+  `site/docs.html`'s install section; `site/llms.txt`; `references/invocation.md`'s "Installing revmux" block, `preflight.sh`'s
   missing-binary hint and `launch-revmux.sh`'s, each in **both** skill trees; and the requirements list in
   `plugins/codex/README.md`.
   The two scripts print theirs at the moment a user is blocked, so a stale command there is read as the

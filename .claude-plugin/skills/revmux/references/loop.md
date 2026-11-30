@@ -1,5 +1,7 @@
 # Loop mode — review, fix, re-review until clean
 
+**Contents:** before starting, what gates, the iteration, stopping, while it runs.
+
 One round of revmux is a review. The loop is review → fix → commit → review again, until a review comes
 back with nothing gating. revmux has no loop of its own: each iteration is a new round on the same task,
 and revmux injects the prior ones itself.
@@ -54,9 +56,11 @@ minors is not an iteration and ends the loop — see Stopping.
    revertible.
 4. Open the next round and run it. Its `scope` is the cumulative diff from the starting commit, not just
    this round's fixes, and it repeats every exclusion the earlier rounds carried — a round that drops one
-   is a round the excluded finding gates again. It goes through Step 7's route, rules check included.
+   is a round the excluded finding gates again. It goes through `references/fix.md`,
+   "Open the next round", rules check included, except that the scope stays cumulative and no question is asked.
 
-Profile per round follows Step 7: `final` when the fixes stayed inside what the last round flagged,
+Profile per round follows `references/fix.md`, "Pick this round's profile", asking nothing: `final`
+when the fixes stayed inside what the last round flagged,
 `comprehensive` when they spilled into tests or structure.
 
 **A round whose fixes were documentation only uses `final`, never `comprehensive`.** A doc fix is new
@@ -88,16 +92,16 @@ on it does not terminate.
 
 **A shipped script is code, and a defect in its arithmetic counts.** The rule above turns on what the
 fix writes, not on which directory the file sits in: correcting a computation deletes or replaces
-logic and leaves no new prose behind, so it terminates the way a Go fix does. That is also how Step 6
-tags it — `code` is executable logic, and a `.py` aggregation bug is that. Only the sentences such a
+logic and leaves no new prose behind, so it terminates the way a Go fix does. That is also how the tag format in
+`references/present.md` tags it — `code` is executable logic, and a `.py` aggregation bug is that. Only the sentences such a
 script *prints* are prose, and a finding about their wording batches with the rest.
 
 Collect those instead: fix them in one batch at the end of the branch, then one confirming round under
 `final` — whose roster carries no `docs` lens and reports nothing below major. If a round's gating
 findings are *all* in that category, the loop is done even though the count did not fall.
 
-That confirming round is the merge gate, so its `goal.md` says so and states the bar, the way Step 2
-requires of any last-round goal. Without it the round runs as round N+1 of the same loop and returns
+That confirming round is the merge gate, so its `goal.md` says so and states the bar, the way the brief in
+`references/round.md` requires of any last-round goal. Without it the round runs as round N+1 of the same loop and returns
 the same prose findings the batch just created — the roster narrows what is looked at, and only the
 goal narrows what is worth reporting.
 
@@ -126,7 +130,7 @@ taken or dropped wholesale, and the two or three that were worth the round go ei
 Autonomous between rounds: no questions until it stops. The commits are the exception to the usual
 draft-and-confirm, because opting into the loop is the authorization and nothing is pushed.
 
-Report each round in plain language, carrying the combined surface/severity tags Step 6 puts on a
+Report each round in plain language, carrying the combined surface/severity tags `references/present.md` puts on a
 finding — "round 2: 3 findings, fixing 1 [code, major] and 1 [docs, major]; leaving 1
 [comments, minor]", "round 3: clean". The user should be able to follow it without knowing any of the
 vocabulary on this page.
