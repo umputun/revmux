@@ -39,8 +39,9 @@ Timeouts are configurable if a run is genuinely stuck rather than slow: `--idle-
 `2m`) kills and retries an agent that has produced no output for that long, and `--hard-timeout`
 (default `20m`) caps a single attempt. Raising them makes a stalled run take longer to fail, not more
 likely to succeed.
-An `agy` or `opencode` agent runs under `5m` unless `idle-timeout` is set: its thinking steps write
-nothing until they finish and were measured past two minutes on a high-effort model. Each such agent
+An `agy` or `opencode` agent runs under `5m` unless `idle-timeout` is set: agy's thinking steps write
+nothing until they finish and were measured past two minutes on a high-effort model, and opencode,
+whose parts also arrive only once complete, gets the same value on that reasoning. Each such agent
 logs the value as `idle timeout: 5m0s`. Passing `--idle-timeout` sets every executor to that value.
 
 ## Relay the milestones while it runs
@@ -643,11 +644,13 @@ authenticated:
   actually run
 - `agy` — needed when a profile, a roster entry or a stage names it; of the shipped profiles only
   `comprehensive-plus` does
-- `opencode` — needed when a profile, a roster entry or a stage names it; no shipped profile does.
-  It fronts any provider opencode is authenticated for, so a local profile puts a model such as
-  deepseek beside the claude agents with `model: opencode/openrouter/deepseek/deepseek-v4-flash:high` —
-  everything after the first slash is opencode's own `provider/model`, as `opencode models` lists it,
-  and the effort goes to its `--variant`. A colon in that id (`ollama/qwen3:8b`, an OpenRouter
+- `opencode` — v2 only; needed when a profile, a roster entry or a stage names it, and no shipped
+  profile does. It fronts any provider opencode is authenticated for, so a local profile puts a model
+  such as deepseek beside the claude agents with
+  `model: opencode/openrouter/deepseek/deepseek-v4-flash:high` — everything after the first slash is
+  opencode's own `provider/model`, as `opencode models --standalone` lists it, and the effort becomes
+  its variant, `#high`. Variants are per model and an unavailable one fails every attempt, inherited
+  efforts included, so pin one the model offers. A colon in that id (`ollama/qwen3:8b`, an OpenRouter
   `:free`) stays part of the model unless an effort word follows it
 
 `ANTHROPIC_API_KEY` is stripped from the child environment by default so `claude` uses interactive

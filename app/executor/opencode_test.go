@@ -19,8 +19,8 @@ import (
 	"github.com/umputun/revmux/app/finding"
 )
 
-// the recording is one adversarial agent of a real revmux round on openrouter/deepseek/deepseek-v4-flash,
-// opencode 1.18.23, with the reviewer's paths and user name rewritten
+// the recording is the bugs+impl agent of a real revmux round on openrouter/deepseek/deepseek-v4-flash#high,
+// opencode 2.4.3, with the reviewer's paths and user name rewritten
 func opencodeCapture(t *testing.T) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", "opencode-clean.jsonl"))
@@ -31,9 +31,15 @@ func opencodeCapture(t *testing.T) []byte {
 
 func opencodePatch(t *testing.T, match func(map[string]any) bool, patch func(map[string]any)) []byte {
 	t.Helper()
+	return opencodePatchBytes(t, opencodeCapture(t), match, patch)
+}
+
+// opencodePatchBytes patches the first event of data that match accepts.
+func opencodePatchBytes(t *testing.T, data []byte, match func(map[string]any) bool, patch func(map[string]any)) []byte {
+	t.Helper()
 	out := &bytes.Buffer{}
 	patched := false
-	for line := range bytes.SplitSeq(opencodeCapture(t), []byte("\n")) {
+	for line := range bytes.SplitSeq(data, []byte("\n")) {
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
@@ -50,6 +56,21 @@ func opencodePatch(t *testing.T, match func(map[string]any) bool, patch func(map
 	require.True(t, patched, "no matching event in the recording")
 	return out.Bytes()
 }
+
+// opencodeNarrated is the recording with a line of narration holding an object added to its first tool
+// step, the shape a model that comments between tool calls produces.
+func opencodeNarrated(t *testing.T) []byte {
+	t.Helper()
+	data := opencodeCapture(t)
+	at := bytes.Index(data, []byte(`{"type":"tool_use"`))
+	require.Positive(t, at)
+	end := at + bytes.IndexByte(data[at:], '\n') + 1
+	line := `{"type":"text","part":{"type":"text","text":"Checking whether map[string]any{} is ever nil here."}}` + "\n"
+	return append(append(append([]byte{}, data[:end]...), line...), data[end:]...)
+}
+
+// opencodeStop is a step_finish ending the run, the only one that makes a held object the answer.
+const opencodeStop = `{"type":"step_finish","part":{"type":"step-finish","reason":"stop"}}` + "\n"
 
 func opencodeRun(t *testing.T, data []byte, req executor.Request, opts executor.Opts) (executor.Result, []executor.Event) {
 	t.Helper()
@@ -68,8 +89,8 @@ func TestOpencode_args(t *testing.T) {
 	require.Len(t, runner.CommandCalls(), 1)
 	call := runner.CommandCalls()[0]
 	assert.Equal(t, "opencode", call.Name)
-	assert.Equal(t, []string{"run", "--format", "json", "--pure", "--thinking",
-		"--model", "openrouter/deepseek/deepseek-v4-flash", "--variant", "high"}, call.Args)
+	assert.Equal(t, []string{"run", "--standalone", "--format", "json", "--archived", "--thinking", "--agent", "build",
+		"--model", "openrouter/deepseek/deepseek-v4-flash#high"}, call.Args, "the effort is the model's variant")
 	assert.NotContains(t, call.Args, "review this", "the prompt goes in on stdin, never on argv")
 }
 
@@ -77,7 +98,19 @@ func TestOpencode_args_optionalFlagsOmitted(t *testing.T) {
 	runner := fakeRunner("emit", writeFixture(t, opencodeCapture(t)))
 	_, err := executor.NewOpencode(runner, executor.Opts{}).Run(context.Background(), executor.Request{Prompt: "x"}, discardSink())
 	require.NoError(t, err)
-	assert.Equal(t, []string{"run", "--format", "json", "--pure", "--thinking"}, runner.CommandCalls()[0].Args)
+	assert.Equal(t, []string{"run", "--standalone", "--format", "json", "--archived", "--thinking", "--agent", "build"},
+		runner.CommandCalls()[0].Args, "the build agent is pinned, or a global default_agent escapes its permissions")
+}
+
+func TestOpencode_Run_effortWithoutModel(t *testing.T) {
+	runner := fakeRunner("emit", writeFixture(t, opencodeCapture(t)))
+	sink, events := collectSink()
+	_, err := executor.NewOpencode(runner, executor.Opts{}).Run(context.Background(),
+		executor.Request{Prompt: "x", Effort: "high"}, sink)
+	require.NoError(t, err)
+	assert.NotContains(t, strings.Join(runner.CommandCalls()[0].Args, " "), "high")
+	assert.Equal(t, []string{"effort high not applied: no model to carry the variant"}, eventsOf(events(), executor.EventInfo),
+		"an effort that cannot reach the model is said, not dropped silently")
 }
 
 func TestOpencode_Run_env(t *testing.T) {
@@ -86,20 +119,31 @@ func TestOpencode_Run_env(t *testing.T) {
 		executor.Request{Prompt: "x"}, discardSink())
 	require.NoError(t, err)
 
-	var cfg string
+	env := map[string]string{}
 	for line := range strings.SplitSeq(res.Raw, "\n") {
-		if v, ok := strings.CutPrefix(line, "OPENCODE_CONFIG_CONTENT="); ok {
-			cfg = v
+		if k, v, ok := strings.Cut(line, "="); ok {
+			env[k] = v
 		}
 	}
-	require.NotEmpty(t, cfg, "the read-only permissions travel in the environment")
+	assert.Equal(t, "1", env["OPENCODE_DISABLE_PROJECT_CONFIG"], "the reviewed repo's opencode config never loads")
+	require.NotEmpty(t, env["OPENCODE_CONFIG_CONTENT"], "the read-only permissions travel in the environment")
 	var got struct {
+		Share      string            `json:"share"`
 		Permission map[string]string `json:"permission"`
+		Agent      struct {
+			Build struct {
+				Permission map[string]string `json:"permission"`
+			} `json:"build"`
+		} `json:"agent"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(cfg), &got))
-	assert.Equal(t, "deny", got.Permission["edit"])
-	assert.Equal(t, "deny", got.Permission["task"], "a reviewer cannot fan out into subagents")
-	for _, key := range []string{"bash", "external_directory", "doom_loop"} {
+	require.NoError(t, json.Unmarshal([]byte(env["OPENCODE_CONFIG_CONTENT"]), &got))
+	assert.Equal(t, "disabled", got.Share)
+	assert.Equal(t, got.Permission, got.Agent.Build.Permission,
+		"repeated on the build agent, or a global agent rule applied after the top-level ones reopens edits")
+	for _, key := range []string{"edit", "subagent", "question"} {
+		assert.Equal(t, "deny", got.Permission[key], key)
+	}
+	for _, key := range []string{"shell", "external_directory", "doom_loop"} {
 		assert.Equal(t, "allow", got.Permission[key], "%s left at ask is auto-rejected headless", key)
 	}
 	assert.NotContains(t, res.Raw, "CLAUDECODE=", "the shared scrub still applies")
@@ -133,21 +177,22 @@ func TestOpencode_Run_clean(t *testing.T) {
 	assert.Equal(t, 5, out.Findings[0].Line)
 	assert.Equal(t, "openrouter/deepseek/deepseek-v4-flash", res.RequestedModel)
 	assert.Empty(t, res.ActualModel, "opencode reports no model, and the request is not a confirmation of itself")
-	assert.Equal(t, 13275+13519+13723+14496+14744+14945+15335, res.Tokens, "the sum of every step's total")
+	assert.Equal(t, 88843, res.Tokens, "every counter of every step: input, output, reasoning and both caches")
 
 	activity := eventsOf(events, executor.EventActivity)
 	require.NotEmpty(t, activity)
 	assert.Equal(t, "Let me start by reading the scope document to understand what is under review.", activity[0])
-	assert.Contains(t, activity, "Now let me check whether the existing `div` has any caller, to understand "+
-		"whether there's an implied contract about panic-safety:")
+	assert.Contains(t, activity, "The diff adds a single function `first` to `main.go`. There is no stated goal for the "+
+		"change (`none provided`), so I calibrate against what the code does, not what it should do.",
+		"the sentence ahead of the fenced answer is kept")
 	for _, line := range activity {
 		assert.NotContains(t, line, `"findings"`, "the answer is not a log line")
 		assert.NotContains(t, line, "```")
 	}
 
 	progress := eventsOf(events, executor.EventProgress)
-	assert.Contains(t, progress, "bash git diff")
-	assert.Contains(t, progress, "read repo/main.go", "a camelCase filePath is shortened like claude's")
+	assert.Contains(t, progress, "shell git diff")
+	assert.Contains(t, progress, "read repo/main.go", "a path is shortened like claude's")
 	assert.Empty(t, eventsOf(events, executor.EventInfo))
 }
 
@@ -177,11 +222,13 @@ func TestOpencode_Run_toolError(t *testing.T) {
 }
 
 func TestOpencode_Run_errorEvent(t *testing.T) {
-	// the shape of a captured 401, which ends the run with exit 1 and no answer
-	data := []byte(`{"type":"error","error":{"name":"APIError","data":{"message":"This API key has expired.\nCreate a new one.","statusCode":401}}}` + "\n")
+	// the shape of a captured refusal of an unknown variant, which ends the run with exit 1 and no answer
+	data := []byte(`{"type":"error","timestamp":1796041795996,"sessionID":"ses_x","error":{"type":"provider.no-route",` +
+		`"message":"Variant unavailable for openrouter/deepseek/deepseek-v4-flash: low"}}` + "\n")
 	res, events := opencodeRun(t, data, executor.Request{Prompt: "x"}, executor.Opts{})
 	assert.Empty(t, res.StructuredOutput)
-	assert.Equal(t, []string{"opencode error: This API key has expired. Create a new one."}, eventsOf(events, executor.EventInfo))
+	assert.Equal(t, []string{"opencode error: Variant unavailable for openrouter/deepseek/deepseek-v4-flash: low"},
+		eventsOf(events, executor.EventInfo))
 }
 
 func TestOpencode_Run_truncatedStream(t *testing.T) {
@@ -233,7 +280,7 @@ func TestOpencode_Run_proseBraceBeforeAnswer(t *testing.T) {
 		if ev["type"] == "text" {
 			texts++
 		}
-		return texts == 2
+		return texts == 1
 	}, func(ev map[string]any) {
 		part := ev["part"].(map[string]any)
 		part["text"] = "The guard returns struct{}{} when empty.\n\n" + part["text"].(string)
@@ -244,16 +291,18 @@ func TestOpencode_Run_proseBraceBeforeAnswer(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(res.StructuredOutput, &out))
 	assert.Len(t, out.Findings, 1)
-	assert.Contains(t, eventsOf(events, executor.EventActivity), "The guard returns struct{}{} when empty.")
+	activity := eventsOf(events, executor.EventActivity)
+	require.NotEmpty(t, activity)
+	assert.True(t, strings.HasPrefix(activity[len(activity)-1], "The guard returns struct{}{} when empty. The diff adds"),
+		"the lead-in, brace and all, is narration and is kept")
 }
 
 func TestOpencode_Run_earlierStepObjectNotKept(t *testing.T) {
 	// narration in an earlier step decodes as an object; a stall before the final answer must still read
 	// as unanswered, or the retry is skipped
-	data := opencodePatch(t, func(ev map[string]any) bool { return ev["type"] == "text" }, func(ev map[string]any) {
-		ev["part"].(map[string]any)["text"] = "Checking whether map[string]any{} is ever nil here."
-	})
+	data := opencodeNarrated(t)
 	data = data[:bytes.LastIndex(data, []byte(`{"type":"text"`))]
+	require.Contains(t, string(data), "is ever nil here.")
 	res, _ := opencodeRun(t, data, executor.Request{Prompt: "x"}, executor.Opts{})
 	assert.Empty(t, res.StructuredOutput)
 }
@@ -265,7 +314,7 @@ func TestOpencode_Run_proseBraceBeforeTruncatedAnswer(t *testing.T) {
 		if ev["type"] == "text" {
 			texts++
 		}
-		return texts == 2
+		return texts == 1
 	}, func(ev map[string]any) {
 		ev["part"].(map[string]any)["text"] = "The guard returns struct{}{} when empty.\n\n```json\n{\"findings\": [{\"file\": \"main.go\""
 	})
@@ -276,14 +325,125 @@ func TestOpencode_Run_proseBraceBeforeTruncatedAnswer(t *testing.T) {
 func TestOpencode_Run_errorAfterToolStepClearsObject(t *testing.T) {
 	// narration in a tool-calling step decodes as an object, and the next request fails before a new step
 	// starts; the run is unanswered
-	data := opencodePatch(t, func(ev map[string]any) bool { return ev["type"] == "text" }, func(ev map[string]any) {
-		ev["part"].(map[string]any)["text"] = "Checking whether map[string]any{} is ever nil here."
-	})
-	text := bytes.Index(data, []byte("is ever nil here.")) // the patched line is re-marshaled, keys sorted
+	data := opencodeNarrated(t)
+	text := bytes.Index(data, []byte("is ever nil here."))
 	next := bytes.Index(data[text:], []byte(`{"type":"step_start"`))
 	require.Positive(t, next)
 	data = append(data[:text+next:text+next],
-		[]byte(`{"type":"error","error":{"name":"APIError","data":{"message":"rate limited","statusCode":429}}}`+"\n")...)
+		[]byte(`{"type":"error","error":{"type":"provider.error","message":"rate limited"}}`+"\n")...)
+	res, _ := opencodeRun(t, data, executor.Request{Prompt: "x"}, executor.Opts{})
+	assert.Empty(t, res.StructuredOutput)
+}
+
+func TestOpencode_Run_answerObject(t *testing.T) {
+	const answer = `{"findings":[{"file":"a.go"}]}`
+	tests := []struct {
+		name string
+		raw  string
+		want string // empty means no answer
+	}{
+		{name: "bare answer", raw: answer, want: answer},
+		{name: "fenced answer", raw: "```json\n" + answer + "\n```", want: answer},
+		{name: "prose {} before answer", raw: "map[string]any{} is nil.\n" + answer, want: answer},
+		{name: "prose {} after answer", raw: answer + "\n\nAn empty result would be {}", want: answer},
+		{name: "prose object before answer", raw: `e.g. {"x":1} then` + "\n" + answer, want: answer},
+		{name: "only empty objects", raw: "{} and {}", want: "{}"},
+		{name: "truncated answer after prose {}", raw: `see {} here {"findings":[`},
+		{name: "no object", raw: "nothing to report"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			line, err := json.Marshal(map[string]any{"type": "text", "part": map[string]any{"type": "text", "text": tt.raw}})
+			require.NoError(t, err)
+			data := append(append(line, '\n'), opencodeStop...)
+			res, _ := opencodeRun(t, data, executor.Request{Prompt: "x"}, executor.Opts{})
+			if tt.want == "" {
+				assert.Empty(t, res.StructuredOutput)
+				return
+			}
+			assert.JSONEq(t, tt.want, string(res.StructuredOutput))
+		})
+	}
+}
+
+func TestOpencode_Run_objectHeldUntilStop(t *testing.T) {
+	// narration holding `{}` is not the answer until its step finishes with stop, so a run ending any other
+	// way mid-step reads as unanswered and is retried
+	narration := []byte("is ever nil here.")
+	tests := []struct {
+		name string
+		data func(t *testing.T) []byte
+	}{
+		{name: "stall after narration, before the step finishes", data: func(t *testing.T) []byte {
+			data := opencodeNarrated(t)
+			at := bytes.Index(data, narration)
+			return data[:at+bytes.IndexByte(data[at:], '\n')+1]
+		}},
+		{name: "exit after a tool-calls finish, before the next step", data: func(t *testing.T) []byte {
+			data := opencodeNarrated(t)
+			at := bytes.Index(data, narration)
+			next := bytes.Index(data[at:], []byte(`{"type":"step_start"`))
+			require.Positive(t, next)
+			return data[:at+next]
+		}},
+		{name: "final step cut off at max tokens after prose holding {}", data: func(t *testing.T) []byte {
+			data := opencodePatch(t, func(ev map[string]any) bool { return ev["type"] == "text" }, func(ev map[string]any) {
+				ev["part"].(map[string]any)["text"] = "Checking whether map[string]any{} is ever nil here, then"
+			})
+			require.Contains(t, string(data), `"reason":"stop"`)
+			return bytes.Replace(data, []byte(`"reason":"stop"`), []byte(`"reason":"length"`), 1)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := tt.data(t)
+			require.Contains(t, string(data), "is ever nil here")
+			res, _ := opencodeRun(t, data, executor.Request{Prompt: "x"}, executor.Opts{})
+			assert.Empty(t, res.StructuredOutput)
+		})
+	}
+}
+
+func TestOpencode_Run_toolUseDropsHeldObject(t *testing.T) {
+	// a provider reporting stop on a tool-calling step must not turn the narration before the call into
+	// the answer
+	data := opencodeCapture(t)
+	at := bytes.Index(data, []byte(`{"type":"tool_use"`))
+	require.Positive(t, at)
+	narration := `{"type":"text","part":{"type":"text","text":"Checking whether map[string]any{} is ever nil here."}}` + "\n"
+	data = append(append(append([]byte{}, data[:at]...), narration...), data[at:]...)
+	end := bytes.Index(data, []byte(`{"type":"step_finish"`))
+	require.Positive(t, end)
+	data = append(append([]byte{}, data[:end]...), opencodeStop...)
+	res, _ := opencodeRun(t, data, executor.Request{Prompt: "x"}, executor.Opts{})
+	assert.Empty(t, res.StructuredOutput)
+}
+
+func TestOpencode_Run_eventAfterAnswerDropsIt(t *testing.T) {
+	// a step starting after the answering one means the run went on and stalled before answering again,
+	// and an error after it means the run failed; neither is answered
+	for _, tail := range []string{
+		`{"type":"step_start","part":{"type":"step-start"}}`,
+		`{"type":"error","error":{"type":"provider.error","message":"rate limited"}}`,
+	} {
+		data := append(opencodeCapture(t), tail+"\n"...)
+		res, _ := opencodeRun(t, data, executor.Request{Prompt: "x"}, executor.Opts{})
+		assert.Empty(t, res.StructuredOutput, tail)
+	}
+}
+
+func TestOpencode_Run_earlierStepObjectNotCarriedToStop(t *testing.T) {
+	// narration after the last tool call decodes as an object, and the final step, which calls no tool,
+	// finishes with stop holding no object of its own; the earlier step's object is not its answer
+	data := opencodeCapture(t)
+	at := bytes.LastIndex(data, []byte(`{"type":"tool_use"`))
+	require.Positive(t, at)
+	at += bytes.IndexByte(data[at:], '\n') + 1
+	data = append(append(append([]byte{}, data[:at]...),
+		`{"type":"text","part":{"type":"text","text":"Checking whether map[string]any{} is ever nil here."}}`+"\n"...), data[at:]...)
+	data = opencodePatchBytes(t, data, func(ev map[string]any) bool {
+		return ev["type"] == "text" && strings.Contains(ev["part"].(map[string]any)["text"].(string), "findings")
+	}, func(ev map[string]any) { ev["part"].(map[string]any)["text"] = "Nothing to report." })
 	res, _ := opencodeRun(t, data, executor.Request{Prompt: "x"}, executor.Opts{})
 	assert.Empty(t, res.StructuredOutput)
 }

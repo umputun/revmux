@@ -106,10 +106,11 @@ revmux this branch, revmux pr 123, re-review after fixes. See [Agent skills](#ag
 revmux drives the model CLIs as subprocesses, so whichever ones your profile names must already be installed
 and authenticated: both for `comprehensive`, `focused`, `final`, `grill-me`, `triage` and `expert`, claude
 alone for `claude-only`, codex alone for `codex-only`, and claude, codex and `agy`, the Antigravity CLI, for
-`comprehensive-plus`. No shipped profile names `opencode`, which fronts any provider it is authenticated for —
+`comprehensive-plus`. No shipped profile names `opencode` (v2), which fronts any provider it is authenticated for —
 deepseek beside claude is one roster entry, `model: opencode/openrouter/deepseek/deepseek-v4-flash:high`, in a
 profile of your own. An agy or opencode agent runs under a 5m idle timeout unless `idle-timeout` is set, since
-its thinking step writes nothing and can run past the 2m default the others keep. `preflight.sh` in the shipped
+agy's thinking step writes nothing and was measured past the 2m default the others keep; opencode gets the
+same value on that reasoning. `preflight.sh` in the shipped
 skill answers it for any profile and any invocation.
 
 `ANTHROPIC_API_KEY` is stripped from the child environment by default so `claude` uses interactive

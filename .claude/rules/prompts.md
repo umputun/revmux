@@ -216,12 +216,12 @@ Consequences worth preserving: the adversarial lens can run on claude by changin
 and the `bugs` lens can run on codex.
 
 Lens text must stay executor-agnostic.
-The output-contract difference — claude has `--json-schema`, codex does not — is injected by the executor.
+The output-contract difference — claude and agy have `--json-schema`, codex and opencode do not — is injected by the executor.
 Never write "return JSON shaped like…" into a lens file.
 
 **The contract is appended after the stage has already archived the prompt, so the stage appends it to what
 it stores too**, through the exported `executor.CodexOutputContract`.
-The text stays in the executor — that is what the rule above is about — but an archived codex prompt missing
+The text stays in the executor — that is what the rule above is about — but an archived codex or opencode prompt missing
 the one instruction that asks for JSON at all is not the bytes the model saw, and describes a run that did
 not happen.
 

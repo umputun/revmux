@@ -276,12 +276,18 @@ codex plugin add revmux@revmux</pre>
           agy included, uses that instead.
         </p>
         <p>
-          <code>opencode</code> runs with <code>--pure</code>, so your opencode plugins are not loaded, and with
-          an inline config in <code>OPENCODE_CONFIG_CONTENT</code> that denies <code>edit</code>, which takes
-          away its edit, write and patch tools, and <code>task</code>, which takes away subagents. A headless
-          opencode run rejects anything left at <code>ask</code>, so shell commands, web fetches and reads outside
-          the working directory are allowed outright; a redirect can still write a file, the same as claude's
-          Bash. opencode has no schema flag, so it gets codex's output contract and the answer is read from the text
+          <code>opencode</code> must be v2. It always runs with <code>--standalone</code>, so no background
+          service outlives the review, and with <code>OPENCODE_DISABLE_PROJECT_CONFIG=1</code>, so the reviewed
+          repository's <code>opencode.json</code> and <code>.opencode/</code> never load: they can start MCP
+          servers and plugins, which would be the change under review running code on your machine. The cost
+          is that opencode does not read the repository's <code>AGENTS.md</code>; your global
+          <code>~/.config/opencode</code> still loads. An inline config in <code>OPENCODE_CONFIG_CONTENT</code>
+          denies <code>edit</code>, which takes away the edit, write and patch tools, <code>subagent</code> and
+          <code>question</code>, repeats those rules on the <code>build</code> agent so an agent rule in your own
+          config cannot reopen them, and pins <code>share</code> to <code>disabled</code>. A headless opencode
+          run rejects anything left at <code>ask</code>, so shell commands, web fetches and reads outside the
+          working directory are allowed outright; a redirect can still write a file, the same as claude's
+          Bash. Sessions are created archived. opencode has no schema flag, so it gets codex's output contract and the answer is read from the text
           of its final step. It reports no model on its stream, so <code>actual_model</code> is empty for an opencode
           agent. It shares agy's 5m idle timeout for the same reason: a thinking step writes nothing until it is
           done.
@@ -620,7 +626,7 @@ codex/gpt-6.2-sol          effort falls back to the profile's, then the binary's
 codex:high               codex's default model at high effort
 agy/gemini-4-neon:high   an agy model family at one of its efforts
 opencode/openrouter/deepseek/deepseek-v4-flash:high
-                         opencode's own provider/model, effort as its --variant</pre>
+                         opencode's own provider/model, effort as its #variant</pre>
         <p>
           The three travel together because they are not independent: <code>opus</code> means nothing to codex.
           A file cannot state a pairing that will not run, and an entry naming a different binary than the
@@ -637,8 +643,9 @@ opencode/openrouter/deepseek/deepseek-v4-flash:high
         </p>
         <p>
           An opencode model is everything after the first slash, opencode's own <code>provider/model</code> as
-          <code>opencode models</code> lists it, and the effort goes to its <code>--variant</code>, whose values
-          are the provider's. A colon in the model id, as in <code>ollama/qwen3:8b</code> or an OpenRouter
+          <code>opencode models --standalone</code> lists it, and the effort becomes its variant,
+          <code>provider/model#high</code>. Variants are per model and an unavailable one fails the run before
+          any request, an inherited effort included, so give the entry one its model offers. A colon in the model id, as in <code>ollama/qwen3:8b</code> or an OpenRouter
           <code>:free</code> variant, stays part of the model unless what follows it is an effort word, so
           <code>opencode/ollama/qwen3:8b:high</code> is that model at <code>high</code>. A claude review with a deepseek peer is a profile of your own, under
           <code>~/.config/revmux/prompts/profiles/</code> or <code>./.revmux/prompts/profiles/</code>:

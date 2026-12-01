@@ -341,7 +341,7 @@ There is no codex-specific prompt file — the shipped `adversarial` entry compo
 An agent is named for its lens, never for its binary: the exception is agents within one profile that
 carry identical lens sets, where the runner is the only thing distinguishing them — every agent of
 `grill-me` and `expert`, and the two adversarial peers of `comprehensive-plus`.
-Lens text stays executor-agnostic; the output-contract difference (claude has `--json-schema`, codex does not)
+Lens text stays executor-agnostic; the output-contract difference (claude and agy have `--json-schema`, codex and opencode do not)
 is injected by the executor, never authored into a lens file.
 A roster entry also carries an optional `color` — an ANSI-16 name or `#RRGGBB` — resolved in `app/prompt`
 and handed to both renderers, so the TUI and `--no-tui` never color the same agent differently.
