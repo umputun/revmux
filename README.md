@@ -97,6 +97,9 @@ claude plugin install revmux@revmux
 # Codex
 codex plugin marketplace add umputun/revmux
 codex plugin add revmux@revmux
+
+# Antigravity CLI (agy), which imports the Claude Code package; rerun to update
+agy plugin install https://github.com/umputun/revmux
 ```
 
 Install the skill through one marketplace only. If you previously copied or symlinked the Codex skill into
@@ -357,6 +360,7 @@ same task after fixes.
 |---|---|---|
 | Claude Code | `.claude-plugin/skills/revmux/` | `claude plugin marketplace add umputun/revmux` then `claude plugin install revmux@revmux` |
 | Codex CLI | `plugins/codex/skills/revmux/` | `codex plugin marketplace add umputun/revmux` then `codex plugin add revmux@revmux` |
+| Antigravity CLI | `.claude-plugin/skills/revmux/`, imported | `agy plugin install https://github.com/umputun/revmux` |
 
 Both carry the same reference material and the same scripts: `preflight.sh` checks the binaries an invocation
 needs, `task-state.sh` reports what a task holds, `launch-revmux.sh` runs revmux with its TUI in a terminal

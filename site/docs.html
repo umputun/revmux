@@ -206,7 +206,7 @@ make install      <span class="c-dim"># and symlinks it to /usr/local/bin/revmux
         <h3>The agent skill</h3>
         <p>
           The binary runs a review; the skill is what asks for one. The repository is a plugin marketplace of
-          one, and both harnesses install from it:
+          one: Claude Code and Codex install from it, and agy imports the Claude Code package:
         </p>
         <pre class="code"><span class="c-dim"># Claude Code</span>
 claude plugin marketplace add umputun/revmux
@@ -214,7 +214,10 @@ claude plugin install revmux@revmux
 
 <span class="c-dim"># Codex</span>
 codex plugin marketplace add umputun/revmux
-codex plugin add revmux@revmux</pre>
+codex plugin add revmux@revmux
+
+<span class="c-dim"># Antigravity CLI (agy); rerun to update</span>
+agy plugin install https://github.com/umputun/revmux</pre>
         <p>
           Install through one marketplace only. If you previously copied or symlinked the Codex skill into
           <code>~/.codex/skills/revmux</code>, remove that copy after installing the plugin. Then ask for a
@@ -1336,6 +1339,13 @@ receives, including what counts as critical, major and minor here.</pre>
                 <td class="prose">
                   <code>codex plugin marketplace add umputun/revmux</code> then
                   <code>codex plugin add revmux@revmux</code>
+                </td>
+              </tr>
+              <tr>
+                <td>Antigravity CLI</td>
+                <td><code>.claude-plugin/skills/revmux/</code>, imported</td>
+                <td class="prose">
+                  <code>agy plugin install https://github.com/umputun/revmux</code>
                 </td>
               </tr>
             </tbody>
