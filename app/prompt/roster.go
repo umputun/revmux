@@ -14,6 +14,8 @@ import (
 
 const (
 	executorClaude = "claude"
+	// executorOpencode is named by parseRunner as well as listed here, since its model ids keep a colon
+	executorOpencode = "opencode"
 
 	// overrideAgent is the name the --lenses override's single agent carries. It reaches
 	// Finding.sources and becomes agents/<name>.jsonl, so it can never be empty.
@@ -26,7 +28,7 @@ const (
 
 // the two accepted vocabularies, checked by validate and reported verbatim by `revmux config`.
 var (
-	executors = []string{executorClaude, "codex", "agy", "opencode"}
+	executors = []string{executorClaude, "codex", "agy", executorOpencode}
 	efforts   = []string{"low", "medium", "high", "xhigh", "max"}
 )
 

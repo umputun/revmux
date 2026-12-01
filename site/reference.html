@@ -321,7 +321,8 @@ claude/opus:hgih         <span class="c-crimson">refused: not an effort</span></
           </table>
         </div>
         <p class="small">
-          Parses on the first <code>/</code> and the last <code>:</code>. A stage resolves through its
+          Parses on the first <code>/</code> and the last <code>:</code>; a suffix that is not an effort is a load
+          error, except under <code>opencode/</code>, where it stays part of the model and a typo fails at launch. A stage resolves through its
           <code>stages:</code> override, then the stage file's own <code>model:</code>, then the profile's. An
           entry naming a different binary than the profile brings its own model rather than inheriting one
           belonging to the other; effort carries across, since it belongs to neither model. Ask

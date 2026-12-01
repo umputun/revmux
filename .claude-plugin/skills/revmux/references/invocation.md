@@ -207,9 +207,10 @@ revmux spawns `claude`, `codex`, `agy` and `opencode` itself, and overlay backen
 whose environment predates the user's shell rc files. Without forwarding, every agent degrades on a
 binary that is plainly installed and the run exits `2`.
 
-`HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_CONFIG` and
-`TMPDIR` are forwarded for the same reason — they decide where the CLIs and revmux look for
-configuration and auth. opencode keeps the credentials `opencode auth login` stores under
+`HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_CONFIG`,
+`OPENCODE_CONFIG_DIR` and `TMPDIR` are forwarded for the same reason — they decide where the CLIs and
+revmux look for configuration and auth. A relative `OPENCODE_CONFIG` or `OPENCODE_CONFIG_DIR` is made
+absolute against the launch directory first, since the overlay shell may start somewhere else. opencode keeps the credentials `opencode auth login` stores under
 `XDG_DATA_HOME`; a provider key exported only in a shell rc file is not forwarded, so authenticate it
 with `opencode auth login` for overlay runs.
 
@@ -726,13 +727,19 @@ authenticated:
   profile does. It fronts any provider opencode is authenticated for, so a local profile puts a model
   such as deepseek beside the claude agents with
   `model: opencode/openrouter/deepseek/deepseek-v4-flash:high` — everything after the first slash is
-  opencode's own `provider/model`, as `opencode models --standalone` lists it, and the effort becomes
-  its variant, `#high`. Variants are per model and an unavailable one fails every attempt, inherited
-  efforts included, so pin one the model offers. A colon in that id (`ollama/qwen3:8b`, an OpenRouter
-  `:free`) stays part of the model unless an effort word follows it
+  opencode's own `provider/model`, and the effort becomes its variant, `#high`. List the models with
+  `OPENCODE_CONFIG_PROJECT_DISABLE=1 OPENCODE_DISABLE_PROJECT_CONFIG=1 opencode models --standalone`,
+  run from the trusted launch directory and never inside a PR checkout, since `models` loads the
+  project config of the directory it runs in. Variants are per model, an unavailable one fails every
+  attempt and a model with no variants refuses any; an effort on a bare `opencode`, written or
+  inherited, is not applied. So drop the effort from a mixed profile's `model:` and put it on the
+  agents and stages that need it. A colon in that id (`ollama/qwen3:8b`, an OpenRouter `:free`) stays
+  part of the model unless an effort word follows it
 
 `ANTHROPIC_API_KEY` is stripped from the child environment by default so `claude` uses interactive
-subscription auth; `--preserve-anthropic-api-key` passes it through for key-based auth. `CLAUDECODE`
+subscription auth; `--preserve-anthropic-api-key` passes it through for key-based auth. It is stripped
+for `opencode` too, so a headless `opencode/anthropic/…` keyed by it needs `opencode auth login` or that
+flag, which hands the key to the claude agents as well. `CLAUDECODE`
 is always stripped — a `claude` child refuses to start when it believes it is a nested session, which
 is exactly the situation when an agent invokes revmux.
 

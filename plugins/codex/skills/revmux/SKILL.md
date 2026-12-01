@@ -12,10 +12,9 @@ description: >
 
 # revmux — supervised multi-agent code review
 
-revmux spawns and supervises parallel `claude --print`, `codex exec`, `agy --print` and `opencode run` subprocesses, watches each for
-stalls, retries what hangs, and returns findings on stdout.
-
-It does no scope detection, no git, no PR fetching, no source modification. This skill does that half.
+revmux spawns and supervises parallel `claude --print`, `codex exec`, `agy --print` and `opencode run` subprocesses,
+watches each for stalls, retries what hangs, and returns findings on stdout. It does no scope detection, no git, no PR
+fetching and no source modification: this skill resolves the scope, runs git, writes the context and presents the report.
 
 ## Script path resolution
 

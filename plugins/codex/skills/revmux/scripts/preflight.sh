@@ -165,12 +165,29 @@ else
     exit 1
 fi
 
+# opencode is driven through flags and an environment only v2 has: a 1.x is found on PATH and then
+# fails every attempt, so its version is part of whether it is there at all
+opencodeMajor() {
+    opencode --version 2>/dev/null | sed -n '1s/^[^0-9]*\([0-9][0-9]*\)\..*/\1/p'
+}
+
 for exe in $executors; do
-    if command -v "$exe" >/dev/null 2>&1; then
-        echo "$exe: $(command -v "$exe")"
-    else
+    if ! command -v "$exe" >/dev/null 2>&1; then
         fail "$exe: MISSING - required by this invocation"
+        continue
     fi
+    if [ "$exe" = opencode ]; then
+        major=$(opencodeMajor)
+        if [ -z "$major" ]; then
+            fail "opencode: $(command -v opencode) is of unknown version - revmux needs opencode v2"
+            continue
+        fi
+        if [ "$major" -lt 2 ]; then
+            fail "opencode: $(command -v opencode) is version $major - revmux needs opencode v2"
+            continue
+        fi
+    fi
+    echo "$exe: $(command -v "$exe")"
 done
 
 echo "ok: $ok"

@@ -115,7 +115,16 @@ func TestOpencode_Run_effortWithoutModel(t *testing.T) {
 
 func TestOpencode_Run_env(t *testing.T) {
 	t.Setenv("CLAUDECODE", "1")
-	res, err := executor.NewOpencode(fakeRunner("env", "-"), executor.Opts{}).Run(context.Background(),
+	// an inherited 0 in either switch must not turn the reviewed repo's config back on: opencode reads the
+	// first and falls back to the second
+	t.Setenv("OPENCODE_CONFIG_PROJECT_DISABLE", "0")
+	t.Setenv("OPENCODE_DISABLE_PROJECT_CONFIG", "0")
+	t.Setenv("OPENCODE_CONFIG", filepath.Join("conf", "opencode.json"))
+	t.Setenv("OPENCODE_CONFIG_DIR", "conf")
+	launch, err := os.Getwd()
+	require.NoError(t, err)
+
+	res, err := executor.NewOpencode(fakeRunner("env", "-"), executor.Opts{WorkDir: t.TempDir()}).Run(context.Background(),
 		executor.Request{Prompt: "x"}, discardSink())
 	require.NoError(t, err)
 
@@ -125,28 +134,45 @@ func TestOpencode_Run_env(t *testing.T) {
 			env[k] = v
 		}
 	}
-	assert.Equal(t, "1", env["OPENCODE_DISABLE_PROJECT_CONFIG"], "the reviewed repo's opencode config never loads")
-	require.NotEmpty(t, env["OPENCODE_CONFIG_CONTENT"], "the read-only permissions travel in the environment")
+	assert.Equal(t, "1", env["OPENCODE_CONFIG_PROJECT_DISABLE"], "the reviewed repo's opencode config never loads")
+	assert.Equal(t, "1", env["OPENCODE_DISABLE_PROJECT_CONFIG"])
+	assert.Equal(t, filepath.Join(launch, "conf", "opencode.json"), env["OPENCODE_CONFIG"],
+		"a relative config file resolves where revmux started, never in the reviewed checkout")
+	assert.Equal(t, filepath.Join(launch, "conf"), env["OPENCODE_CONFIG_DIR"])
+	assert.NotContains(t, res.Raw, "CLAUDECODE=", "the shared scrub still applies")
+
+	require.NotEmpty(t, env["OPENCODE_CONFIG_CONTENT"], "the permissions travel in the environment")
 	var got struct {
-		Share      string            `json:"share"`
-		Permission map[string]string `json:"permission"`
+		Share      string          `json:"share"`
+		Permission json.RawMessage `json:"permission"`
 		Agent      struct {
 			Build struct {
-				Permission map[string]string `json:"permission"`
+				Permission json.RawMessage `json:"permission"`
 			} `json:"build"`
 		} `json:"agent"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(env["OPENCODE_CONFIG_CONTENT"]), &got))
 	assert.Equal(t, "disabled", got.Share)
-	assert.Equal(t, got.Permission, got.Agent.Build.Permission,
-		"repeated on the build agent, or a global agent rule applied after the top-level ones reopens edits")
-	for _, key := range []string{"edit", "subagent", "question"} {
-		assert.Equal(t, "deny", got.Permission[key], key)
+	assert.JSONEq(t, string(got.Permission), string(got.Agent.Build.Permission),
+		"repeated on the build agent, or a global agent rule applied after the top-level ones reopens the set")
+
+	// the order is the point: the last matching rule wins, so the closing "*" must come first
+	dec := json.NewDecoder(bytes.NewReader(got.Permission))
+	_, err = dec.Token()
+	require.NoError(t, err)
+	first, err := dec.Token()
+	require.NoError(t, err)
+	assert.Equal(t, "*", first, "everything is denied before anything is allowed")
+
+	var perm map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(got.Permission, &perm))
+	assert.JSONEq(t, `"deny"`, string(perm["*"]))
+	for _, tool := range []string{"grep", "glob", "shell", "webfetch", "websearch", "external_directory"} {
+		assert.JSONEq(t, `"allow"`, string(perm[tool]), tool)
 	}
-	for _, key := range []string{"shell", "external_directory", "doom_loop"} {
-		assert.Equal(t, "allow", got.Permission[key], "%s left at ask is auto-rejected headless", key)
-	}
-	assert.NotContains(t, res.Raw, "CLAUDECODE=", "the shared scrub still applies")
+	assert.JSONEq(t, `{"*":"allow","*.env":"ask","*.env.*":"ask","*.env.example":"allow"}`, string(perm["read"]),
+		"read keeps opencode's own .env rules")
+	assert.Len(t, perm, 8, "nothing outside the reading tools is allowed")
 }
 
 func TestOpencode_Run_promptOnStdin(t *testing.T) {
@@ -160,7 +186,12 @@ func TestOpencode_Run_promptOnStdin(t *testing.T) {
 
 func TestOpencode_Run_clean(t *testing.T) {
 	req := executor.Request{Prompt: "x", Model: "openrouter/deepseek/deepseek-v4-flash", Schema: finding.FinderSchema()}
-	res, events := opencodeRun(t, opencodeCapture(t), req, executor.Opts{})
+	// every step of the recording wrote nothing to the cache, so one is given a write or the sum below
+	// would pass with that counter left out
+	data := opencodePatch(t, func(ev map[string]any) bool { return ev["type"] == "step_finish" }, func(ev map[string]any) {
+		ev["part"].(map[string]any)["tokens"].(map[string]any)["cache"].(map[string]any)["write"] = 1000
+	})
+	res, events := opencodeRun(t, data, req, executor.Opts{})
 
 	assert.Equal(t, 0, res.ExitCode)
 	assert.False(t, res.IdleTimedOut)
@@ -177,7 +208,7 @@ func TestOpencode_Run_clean(t *testing.T) {
 	assert.Equal(t, 5, out.Findings[0].Line)
 	assert.Equal(t, "openrouter/deepseek/deepseek-v4-flash", res.RequestedModel)
 	assert.Empty(t, res.ActualModel, "opencode reports no model, and the request is not a confirmation of itself")
-	assert.Equal(t, 88843, res.Tokens, "every counter of every step: input, output, reasoning and both caches")
+	assert.Equal(t, 88843+1000, res.Tokens, "every counter of every step: input, output, reasoning and both caches")
 
 	activity := eventsOf(events, executor.EventActivity)
 	require.NotEmpty(t, activity)
@@ -335,28 +366,42 @@ func TestOpencode_Run_errorAfterToolStepClearsObject(t *testing.T) {
 	assert.Empty(t, res.StructuredOutput)
 }
 
-func TestOpencode_Run_answerObject(t *testing.T) {
+func TestOpencode_Run_answerSelection(t *testing.T) {
 	const answer = `{"findings":[{"file":"a.go"}]}`
+	const other = `{"findings":[{"file":"b.go"}]}`
 	tests := []struct {
-		name string
-		raw  string
-		want string // empty means no answer
+		name  string
+		parts []string // text parts of the final step, in order
+		want  string   // empty means no answer
 	}{
-		{name: "bare answer", raw: answer, want: answer},
-		{name: "fenced answer", raw: "```json\n" + answer + "\n```", want: answer},
-		{name: "prose {} before answer", raw: "map[string]any{} is nil.\n" + answer, want: answer},
-		{name: "prose {} after answer", raw: answer + "\n\nAn empty result would be {}", want: answer},
-		{name: "prose object before answer", raw: `e.g. {"x":1} then` + "\n" + answer, want: answer},
-		{name: "only empty objects", raw: "{} and {}", want: "{}"},
-		{name: "truncated answer after prose {}", raw: `see {} here {"findings":[`},
-		{name: "no object", raw: "nothing to report"},
+		{name: "bare answer", parts: []string{answer}, want: answer},
+		{name: "fenced answer", parts: []string{"```json\n" + answer + "\n```"}, want: answer},
+		{name: "prose {} before answer", parts: []string{"map[string]any{} is nil.\n" + answer}, want: answer},
+		{name: "prose object before answer", parts: []string{`e.g. {"x":1} then` + "\n" + answer}, want: answer},
+		{name: "empty sample of the shape after the answer",
+			parts: []string{answer + "\n\nWith nothing to report it would be {\"findings\":[]} instead."}, want: answer},
+		{name: "snippet of another shape after the answer",
+			parts: []string{"```json\n" + answer + "\n```\n\nThe config sets\n" + `{"edit":"deny"}`}, want: answer},
+		{name: "later part with no candidate keeps the answer", parts: []string{answer, "That is all."}, want: answer},
+		{name: "same answer twice", parts: []string{answer, "```json\n" + answer + "\n```"}, want: answer},
+		{name: "same answer twice, reformatted",
+			parts: []string{answer, "```json\n{\n  \"findings\": [ {\"file\": \"a.go\"} ]\n}\n```"}, want: answer},
+		{name: "two answers it cannot tell apart", parts: []string{answer, other}},
+		{name: "only an inline sample", parts: []string{`It would be {"findings":[]} here.`}, want: `{"findings":[]}`},
+		{name: "only other shapes", parts: []string{"{} and " + `{"edit":"deny"}`}},
+		{name: "truncated answer after prose {}", parts: []string{`see {} here {"findings":[`}},
+		{name: "no object", parts: []string{"nothing to report"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			line, err := json.Marshal(map[string]any{"type": "text", "part": map[string]any{"type": "text", "text": tt.raw}})
-			require.NoError(t, err)
-			data := append(append(line, '\n'), opencodeStop...)
-			res, _ := opencodeRun(t, data, executor.Request{Prompt: "x"}, executor.Opts{})
+			var data []byte
+			for _, p := range tt.parts {
+				line, err := json.Marshal(map[string]any{"type": "text", "part": map[string]any{"type": "text", "text": p}})
+				require.NoError(t, err)
+				data = append(append(data, line...), '\n')
+			}
+			data = append(data, opencodeStop...)
+			res, _ := opencodeRun(t, data, executor.Request{Prompt: "x", Schema: finding.FinderSchema()}, executor.Opts{})
 			if tt.want == "" {
 				assert.Empty(t, res.StructuredOutput)
 				return
@@ -364,6 +409,83 @@ func TestOpencode_Run_answerObject(t *testing.T) {
 			assert.JSONEq(t, tt.want, string(res.StructuredOutput))
 		})
 	}
+}
+
+func TestOpencode_Run_lengthFinish(t *testing.T) {
+	answerStep := func(text, reason string) string {
+		line, _ := json.Marshal(map[string]any{"type": "text", "part": map[string]any{"type": "text", "text": text}})
+		return `{"type":"step_start","part":{"type":"step-start"}}` + "\n" + string(line) + "\n" +
+			`{"type":"step_finish","part":{"type":"step-finish","reason":"` + reason + `"}}` + "\n"
+	}
+	const rest = "```json\n{\"findings\":[{\"file\":\"b.go\"}]}\n```"
+	tests := []struct {
+		name     string
+		stream   string
+		answered bool
+	}{
+		{name: "a decoded answer cut by length, then the rest in a new step",
+			stream: answerStep(`{"findings":[{"file":"a.go"}]}`, "length") + answerStep(rest, "stop")},
+		{name: "a cut JSON prefix counts as answer text",
+			stream: answerStep("```json\n{\"findings\":[{\"file\":\"a.go\"", "length") + answerStep(rest, "stop")},
+		{name: "a third step does not clear it",
+			stream: answerStep(`{"findings":[`, "length") + answerStep("Continuing.", "tool-calls") + answerStep(rest, "stop")},
+		{name: "a length that cut only narration leaves the answer clean",
+			stream: answerStep("Checking the guard first.", "length") + answerStep(rest, "stop"), answered: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res, _ := opencodeRun(t, []byte(tt.stream), executor.Request{Prompt: "x", Schema: finding.FinderSchema()}, executor.Opts{})
+			if !tt.answered {
+				assert.Empty(t, res.StructuredOutput, "the stop after a cut answer holds at best its remainder")
+				return
+			}
+			assert.JSONEq(t, `{"findings":[{"file":"b.go"}]}`, string(res.StructuredOutput))
+		})
+	}
+
+	t.Run("a length that cut a tool call leaves the answer clean", func(t *testing.T) {
+		data := opencodePatch(t, func(ev map[string]any) bool {
+			return ev["type"] == "step_finish" && ev["part"].(map[string]any)["reason"] == "tool-calls"
+		}, func(ev map[string]any) { ev["part"].(map[string]any)["reason"] = "length" })
+		res, _ := opencodeRun(t, data, executor.Request{Prompt: "x", Schema: finding.FinderSchema()}, executor.Opts{})
+		assert.NotEmpty(t, res.StructuredOutput)
+	})
+}
+
+func TestOpencode_Run_stepWithoutFinishDropsItsObject(t *testing.T) {
+	// a step that holds an answer and fails without a step_finish leaves nothing for the next one to inherit
+	stream := `{"type":"step_start","part":{"type":"step-start"}}` + "\n" +
+		`{"type":"text","part":{"type":"text","text":"{\"findings\":[]}"}}` + "\n" +
+		`{"type":"step_start","part":{"type":"step-start"}}` + "\n" +
+		`{"type":"text","part":{"type":"text","text":"Nothing more."}}` + "\n" + opencodeStop
+	res, _ := opencodeRun(t, []byte(stream), executor.Request{Prompt: "x", Schema: finding.FinderSchema()}, executor.Opts{})
+	assert.Empty(t, res.StructuredOutput)
+}
+
+func TestOpencode_Run_errorDropsTheStepsCandidates(t *testing.T) {
+	// a failed request's earlier text is not the answer, even when a stop finishes that step
+	stream := `{"type":"step_start","part":{"type":"step-start"}}` + "\n" +
+		`{"type":"text","part":{"type":"text","text":"{\"findings\":[]}"}}` + "\n" +
+		`{"type":"error","error":{"type":"provider","message":"boom"}}` + "\n" +
+		`{"type":"step_finish","part":{"type":"step-finish","reason":"stop"}}` + "\n"
+	res, _ := opencodeRun(t, []byte(stream), executor.Request{Prompt: "x", Schema: finding.FinderSchema()}, executor.Opts{})
+	assert.Empty(t, res.StructuredOutput)
+}
+
+func TestOpencode_Run_synthesisAnswerWithFindingsOnly(t *testing.T) {
+	// the stage accepts an answer omitting its empty open_questions and pre_existing, so the executor must too
+	stream := `{"type":"text","part":{"type":"text","text":"{\"findings\":[]}"}}` + "\n" + opencodeStop
+	res, _ := opencodeRun(t, []byte(stream), executor.Request{Prompt: "x", Schema: finding.SynthesisSchema()}, executor.Opts{})
+	assert.JSONEq(t, `{"findings":[]}`, string(res.StructuredOutput))
+}
+
+func TestOpencode_Run_retry(t *testing.T) {
+	// the shape opencode 2.4.3's JSON writer gives a scheduled provider retry, read from its source rather
+	// than captured: no live run here hit a provider backoff
+	stream := `{"type":"retry","timestamp":1796041800000,"sessionID":"ses_x","messageID":"msg_x","attempt":2,` +
+		`"nextRetryAt":1796041830000,"error":{"type":"provider.rate-limit","message":"Rate limit exceeded"}}` + "\n"
+	_, events := opencodeRun(t, []byte(stream), executor.Request{Prompt: "x"}, executor.Opts{})
+	assert.Equal(t, []string{"retrying (attempt 2) in 30s: Rate limit exceeded"}, eventsOf(events, executor.EventInfo))
 }
 
 func TestOpencode_Run_objectHeldUntilStop(t *testing.T) {

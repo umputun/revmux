@@ -32,7 +32,7 @@ func parseRunner(s string) (Runner, error) {
 		switch effort := s[i+1:]; {
 		case slices.Contains(efforts, effort):
 			out.Effort, s = effort, s[:i]
-		case strings.HasPrefix(s, "opencode/"):
+		case strings.HasPrefix(s, executorOpencode+"/"):
 			// opencode's own model ids carry colons (`ollama/qwen3:8b`, `openrouter/…:free`), so a suffix
 			// that is no effort stays part of the model; a typo there fails at launch rather than at load
 		default:
