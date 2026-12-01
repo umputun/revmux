@@ -1,5 +1,11 @@
 # Invoking revmux — flags, profiles, timing and trust
 
+**Contents:** the shape of a call, preflight arguments, installing, a linked worktree, running in the
+background, relaying milestones, overlay mode (backends, overrides, auto-exit, recovering a report), exit
+codes, choosing a profile (with the word mapping), lenses, stages, filtering, where paths resolve,
+`.revmux/` as executable trust, a branch that edits its own review rules, config precedence, `revmux
+config`, `new`, `init`, `stats`, `cleanup`, environment, the flag list.
+
 ## The shape of a call
 
 ```
@@ -14,6 +20,52 @@ nothing. See `task-dir.md`.
 Four more subcommands take no round at all — `revmux config`, `revmux stats`, `revmux init` and
 `revmux cleanup`. Each prints JSON on stdout, runs no pipeline and exits before one exists; all four are
 covered below.
+
+## Preflight arguments
+
+Checks revmux plus every binary the invocation needs. Exits `1` naming what is missing.
+
+**Pass the profile that will actually run.** Which executors are needed comes from that profile's
+roster, and with no argument preflight checks the resolved *default* instead — so a run under a
+profile the default does not share a roster with is never checked at all, and degrades mid-review over
+a CLI that was missing the whole time. If the user named a profile in any form, resolve it to an exact
+name first — that is Step 3's rule, and nothing in it depends on the scope, so it can be applied here.
+A word passed through unresolved fails preflight as an unknown name. If he named none, run it bare and
+run it again once Step 3 has chosen one.
+
+**Pass `--lenses` when the run will use it.** That flag replaces the roster with one agent on the
+profile's own base runner, so the binaries needed are that base plus the stages, and none of the
+roster's own. Checked as an ordinary run, a `--lenses` invocation can pass preflight and then have its
+only finder fail to launch; checked the other way round, an ordinary run can be refused over a binary
+it never touches.
+
+**Pass `--no-synthesis` and `--no-verify` when the run will use them.** A stage the run turns off
+launches nothing, so its binary is not needed, and checking it refuses a review that would run.
+
+## Installing revmux
+
+If revmux is absent:
+
+```
+brew install umputun/apps/revmux                   # macOS
+go install github.com/umputun/revmux/app/revmux@latest
+git clone https://github.com/umputun/revmux.git && cd revmux && make install
+```
+
+## A linked worktree
+
+**In a linked worktree, tell the user what that means, once a session.** It is one when the two
+paths `git rev-parse --path-format=absolute --git-dir --git-common-dir` print differ. Then say two
+separate things:
+
+- **Only when the archive is inside it** — resolve the `paths.tasks_dir` from `revmux config`
+  (non-negotiable 6 flags included) with `realpath`, or its nearest existing parent with the missing
+  part appended while it does not exist yet: revmux keeps symlinks in that path and git resolves them.
+  It is inside when it equals `git rev-parse --show-toplevel` or starts with it plus `/`. Then say
+  this task's rounds, at that path, are deleted when the worktree is removed, and self mode loses them. Keeping the worktree, or reviewing
+  from the main checkout, is what keeps them. Offer no copy: it is a write outside this checkout.
+- **Always:** Git does not copy the other checkout's untracked `.revmux/` files into a new linked
+  worktree, so local config and prompt overrides may differ from the main checkout's.
 
 ## Run it in the background, and do not poll
 
@@ -96,7 +148,8 @@ revmux in a terminal overlay instead:
 scripts/launch-revmux.sh --task pr-123 --run 01-initial > findings.json
 ```
 
-It takes every revmux flag, forwards them unchanged, and returns the report on stdout with revmux's
+It takes every revmux flag except `--no-tui`, which the script rejects, forwards the rest unchanged, and
+returns the report on stdout with revmux's
 own exit code — so it is a drop-in substitute for the direct call, differing only in that the review
 is visible while it runs.
 
@@ -203,10 +256,11 @@ the `input/` across.
 
 | Code | Meaning |
 |---|---|
-| `3` | launcher failure — revmux never ran, or the overlay died before it finished |
+| `3` | launcher failure — the overlay failed to start or did not return revmux's exit code |
 | `127` | revmux not installed |
 
-`3` is the one to retry: no review happened. A launcher must never exit `0`, `1` or `2`, since a
+On `3`, check the round's archive before retrying: a completed report there is recovered (above), not
+re-run. `0`, `1` and `2` are only ever revmux's own, passed through: a launcher failure never uses them, since a
 caller is told not to re-run on `1`.
 
 **Exit `1` is success with findings. It is not a failure and must never be retried as one.** This is
@@ -251,6 +305,30 @@ What its body does differently is only calibration: the severity bar rates what 
 is built and run as written rather than what goes wrong at runtime, and the what-not-to-report block
 distinguishes reviewing a change from reviewing a proposal. Every profile reviews whatever `scope.md`
 points at, a plan included; `expert` is the one whose wording does not assume a diff.
+
+### Mapping the user's words to a profile
+
+**A profile word is not a profile name.** Map whatever the user said onto the profiles `revmux config`
+reports, matching the name first and the `description` second. revmux rejects an unknown `--profile` at
+load and never guesses, so resolving is this skill's job — passing his word through unresolved just
+fails the run.
+
+| the user says | profile |
+|---|---|
+| full, everything, deep, thorough, the works | `comprehensive` |
+| comprehensive plus, with agy, add agy, three vendors | `comprehensive-plus` |
+| short, quick, fast, light, small, time-boxed | `focused` |
+| last, pre-merge, before merge, strict | `final` |
+| claude only, no codex, skip codex | `claude-only` |
+| codex only, no claude, codex alone | `codex-only` |
+| grill me, tear it apart, be brutal, no mercy, adversarial | `grill-me` |
+| expert, best models, highest effort, spare no expense, use astra and fable | `expert` — and only on words like these, never inferred from the subject |
+| triage this, is this worth doing, should we accept this, should I close this | `triage`, and the subject is a filed item rather than a diff — `references/triage.md`, which owns the flags it needs |
+
+Examples, not the list. Match on intent — breadth wants `comprehensive`, speed wants `focused`, a merge
+gate wants `final` — and read the resolved catalog rather than this table, since a user with his own
+profiles has names it does not carry. Name the profile picked and the word it came from. Ask only when
+two are genuinely close, as "quick, before I merge" is between `focused` and `final`.
 
 ## Lenses
 
