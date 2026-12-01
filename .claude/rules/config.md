@@ -623,7 +623,7 @@ still carries every verdict verification wrote, and counting them there would cr
 filter with work it only passed through.
 
 **`SourceStat.Tokens` is not one quantity.** claude sums input, output and both cache counters; agy sums
-input, output and cache reads; codex scrapes the number after its own `tokens used` footer. The field is
+input, output and cache reads; opencode sums input, output, reasoning and both cache counters over its steps; codex scrapes the number after its own `tokens used` footer. The field is
 honest per agent and over time, and does not support ranking agents of different executors against each other. Its godoc says so, because the
 comparison is the natural thing to reach for and it is wrong.
 

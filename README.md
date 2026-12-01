@@ -4,8 +4,8 @@
 
 **[revmux.com](https://revmux.com)** · [Documentation](https://revmux.com/docs) · [Reference](https://revmux.com/reference) · [Releases](https://github.com/umputun/revmux/releases)
 
-revmux runs a structured multi-agent review. It spawns and supervises `claude --print`, `codex exec` and
-`agy --print` subprocesses, then returns findings on stdout as JSON or markdown.
+revmux runs a structured multi-agent review. It spawns and supervises `claude --print`, `codex exec`,
+`agy --print` and `opencode run` subprocesses, then returns findings on stdout as JSON or markdown.
 
 **It is normally launched by a coding agent rather than typed by you.** The [shipped skill](#agent-skills)
 works out what is under review, writes the context to disk, runs revmux and reads the report back. To that
@@ -109,8 +109,11 @@ revmux this branch, revmux pr 123, re-review after fixes. See [Agent skills](#ag
 revmux drives the model CLIs as subprocesses, so whichever ones your profile names must already be installed
 and authenticated: both for `comprehensive`, `focused`, `final`, `grill-me`, `triage` and `expert`, claude
 alone for `claude-only`, codex alone for `codex-only`, and claude, codex and `agy`, the Antigravity CLI, for
-`comprehensive-plus`. An agy agent runs under a 5m idle timeout unless `idle-timeout` is set, since an agy
-thinking step writes nothing and can run past the 2m default the others keep. `preflight.sh` in the shipped
+`comprehensive-plus`. No shipped profile names `opencode` (v2), which fronts any provider it is authenticated for —
+deepseek beside claude is one roster entry, `model: opencode/openrouter/deepseek/deepseek-v4-flash:high`, in a
+profile of your own. An agy or opencode agent runs under a 5m idle timeout unless `idle-timeout` is set, since
+agy's thinking step writes nothing and was measured past the 2m default the others keep; opencode gets the
+same value on that reasoning. `preflight.sh` in the shipped
 skill answers it for any profile and any invocation.
 
 `ANTHROPIC_API_KEY` is stripped from the child environment by default so `claude` uses interactive
@@ -266,7 +269,7 @@ independently agreed".
 
 A profile is roster front matter plus a body that is the shared preamble and severity bar. Every roster entry
 composes lenses, and one `model:` string selects the binary, the model and the effort together, so claude,
-codex and agy mix inside one review.
+codex, agy and opencode mix inside one review.
 
 | profile | roster |
 |---|---|

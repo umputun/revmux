@@ -41,6 +41,13 @@ The supervisor's behavior is defined by these, so they are written before the co
   error-status, tool-error, truncated and stalling agy fixtures are derived from it.
   agy writes the recording machine's paths into tool parameters and outputs as well as `init.cwd`, so that
   capture is scrubbed throughout, to the same `/home/reviewer/revmux`, not on one line.
+- **opencode clean** — `opencode-clean.jsonl`, the `bugs+impl` agent of a real round on opencode 2.4.3,
+  ending in a fenced answer; the reasoning, narration, tool-error, truncated, stalling and length-finish
+  opencode fixtures are derived from it, with one step given a cache write since the recording has none.
+  The error event is the shape of a captured unknown-variant refusal. The answer-selection and `length`
+  cases are small streams of the same event shapes, and the `retry` event's shape is read from the 2.4.3
+  JSON writer, since no live run hit a provider backoff. Tool inputs carry the recording machine's paths,
+  scrubbed to `/home/reviewer/repo`.
 
 Fixtures are recorded from real CLI output, not hand-written.
 Hand-written fixtures encode what someone assumed the CLI emits, which is exactly the class of bug they should catch.

@@ -37,8 +37,8 @@ const (
 
 // answered reports whether a decoded payload is the shape the stage asked for. Decoding alone does not
 // say so: an object carrying some other key unmarshals leaving the list nil and no error, so a process
-// that answered something else reads as one that found nothing. The gap is codex's alone — it has no
-// --json-schema, and extraction takes the first decodable object anywhere in its stdout. An empty list
+// that answered something else reads as one that found nothing. The gap belongs to the executors with no
+// --json-schema, codex and opencode, whose answer is whatever object extraction finds in their output. An empty list
 // is still an answer: {"findings": []} carries the key and passes.
 func answered(raw json.RawMessage, key string) bool {
 	var obj map[string]json.RawMessage
@@ -50,10 +50,10 @@ func answered(raw json.RawMessage, key string) bool {
 }
 
 // archivedPrompt is the prompt the process actually receives, which is the only version worth storing.
-// Each executor appends something of its own — codex its output contract, claude and agy the narration
-// contract — so a prompt archived as composed describes a review that did not happen.
+// Each executor appends something of its own — codex and opencode the output contract, claude and agy
+// the narration contract — so a prompt archived as composed describes a review that did not happen.
 func archivedPrompt(exec, text string, schema json.RawMessage) string {
-	if exec != executorCodex {
+	if exec != executorCodex && exec != executorOpencode {
 		return text + executor.NarrationContract(schema)
 	}
 	return text + executor.CodexOutputContract(schema)

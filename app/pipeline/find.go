@@ -22,6 +22,9 @@ import (
 // verbatim tee gets a different extension.
 const executorCodex = "codex"
 
+// executorOpencode is the other executor with no --json-schema, so it shares codex's output contract.
+const executorOpencode = "opencode"
+
 // maxAttempts is one launch plus one retry. A second failure degrades the source and the run
 // continues, because one flaky agent must not waste every other agent's work.
 const maxAttempts = 2
@@ -198,7 +201,7 @@ func (f *finder) attempt(ctx context.Context, opts attemptOpts) (executor.Result
 
 // fault judges one attempt. A nil return means the process delivered; anything else is what a retry
 // would survive — a stall, a rate limit, a dead process, a transport error, or a clean exit carrying
-// nothing, which is the codex path's own failure mode since its output contract is prompt-driven.
+// nothing, which is the failure mode of codex and opencode, whose output contract is prompt-driven.
 //
 // Three things are not faults. A payload that arrived but is not the answer: the process delivered, so
 // parse rejects it and degrades this source alone. A stall or rate limit that nonetheless carried

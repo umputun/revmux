@@ -17,6 +17,13 @@ func TestParseRunner(t *testing.T) {
 		{"the whole triple", "codex/gpt-5.6-sol:high", Runner{Executor: "codex", Model: "gpt-5.6-sol", Effort: "high"}},
 		{"binary and effort", "codex:xhigh", Runner{Executor: "codex", Effort: "xhigh"}},
 		{"agy triple", "agy/gemini-4-neon:high", Runner{Executor: "agy", Model: "gemini-4-neon", Effort: "high"}},
+		// opencode's own model string is provider/model, so the first slash leaves it whole
+		{"opencode triple", "opencode/openrouter/deepseek/deepseek-v4-flash:high",
+			Runner{Executor: "opencode", Model: "openrouter/deepseek/deepseek-v4-flash", Effort: "high"}},
+		// opencode's model ids carry colons of their own, so only an effort word is split off
+		{"opencode colon model", "opencode/ollama/qwen3:8b", Runner{Executor: "opencode", Model: "ollama/qwen3:8b"}},
+		{"opencode colon model and effort", "opencode/openrouter/qwen/qwen3-coder:free:high",
+			Runner{Executor: "opencode", Model: "openrouter/qwen/qwen3-coder:free", Effort: "high"}},
 		{"empty is empty", "", Runner{}},
 		{"surrounding space", "  claude/opus:low  ", Runner{Executor: "claude", Model: "opus", Effort: "low"}},
 		// split on the first slash, so a model whose own name carries one arrives intact
@@ -46,6 +53,8 @@ func TestParseRunner_Errors(t *testing.T) {
 		// folding it into the model name would leave a typo nobody notices until the run behaves oddly
 		{"misspelled effort", "claude/opus:hgih", `unknown effort "hgih"`},
 		{"effort where a model belongs", "claude:opus", `unknown effort "opus"`},
+		// the opencode exception needs a model: the bare binary has no model id to carry a colon
+		{"opencode bare binary with bad effort", "opencode:hgih", `unknown effort "hgih"`},
 	}
 
 	for _, tt := range tests {

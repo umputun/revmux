@@ -179,7 +179,7 @@ merged one is the failure mode this whole section exists to prevent.
 Find already paid for the findings and synthesis already merged them, so a dead, unparseable or empty
 verifier returns its group `unverified` — the same honest value `--no-verify` produces — and emits
 `EventAgentDegraded` naming the group. A verdict outside the enum is treated as unverified too, since the
-codex path has no `--json-schema` to enforce the vocabulary.
+codex and opencode paths have no `--json-schema` to enforce the vocabulary.
 The one thing that does fail the stage is a prompt tree that will not compose: every group would hit it
 identically, and `.claude/rules/prompts.md` requires an unresolved variable to be loud.
 `verifyGroup` therefore carries its composed prompt, so every group is composed before any is dispatched

@@ -38,7 +38,8 @@ type SourceStatus struct {
 }
 
 // SourceStat is one agent's outcome. RequestedModel and ActualModel differ whenever the CLI
-// silently ignored the requested model, which it does, so both are reported.
+// silently ignored the requested model, which it does, so both are reported. ActualModel is empty for
+// opencode, whose stream names no model, and that is not a mismatch.
 type SourceStat struct {
 	Name           string   `json:"name"`
 	Lenses         []string `json:"lenses"`
@@ -49,8 +50,8 @@ type SourceStat struct {
 
 	// Tokens is what the agent's own CLI reported, and it is not the same quantity across executors —
 	// never compare one executor's number with another's. claude sums input, output and both cache
-	// counters; agy sums input, output and cache reads; codex prints one number after its "tokens used"
-	// footer. In one measured corpus claude
+	// counters; agy sums input, output and cache reads; opencode sums input, output, reasoning and both
+	// cache counters over its steps; codex prints one number after its "tokens used" footer. In one measured corpus claude
 	// agents ranged 0.11M-7.0M per round while the codex peer sat flat at 0.12-0.17M, which is mostly
 	// the two definitions rather than two costs. It is honest per agent and over time for that agent.
 	Tokens int `json:"tokens"`

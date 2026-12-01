@@ -242,10 +242,10 @@ failing process to have something to order against. The `fail` helper mode exist
 
 ### Shared base, thin executors
 
-`Claude`, `Codex` and `Agy` all need the same run loop, idle watchdog, process-group teardown and line reader.
+`Claude`, `Codex`, `Agy` and `Opencode` all need the same run loop, idle watchdog, process-group teardown and line reader.
 Duplicating that gives near-identical `Run` bodies, which `dupl` will fail in lint.
 
-Put the shared machinery on an unexported `proc` struct that all three embed.
+Put the shared machinery on an unexported `proc` struct that all four embed.
 Each executor supplies only its own `args()` and its own output parsing.
 Model and effort belong on the **per-run request**, not on construction-time options —
 a single executor instance has to serve roster entries with different models.
@@ -367,7 +367,7 @@ Codex is a peer executor, not a special case in the pipeline — but the executo
 
 ### agy differences
 
-Measured against agy 1.5.16. agy is a peer executor on the shared `proc`, like the other two.
+Measured against agy 1.5.16. agy is a peer executor on the shared `proc`, like the others.
 
 - **The prompt goes in on stdin as one stream-json message**, `{"event":"user","message":{"role":"user","content":...}}`.
   `--print` takes the prompt as its value, so a plain stdin prompt is never read, and `--print=-` is taken
@@ -430,7 +430,7 @@ Measured against agy 1.5.16. agy is a peer executor on the shared `proc`, like t
   Measured at 83s on `gemini-3.8-flash-medium` and 125s on `gemini-4-neon-high`, where a second step was
   killed at 2m and retried.
   revmux does not tail anything for agy, so the composition root hands the agy executor a 5m idle timeout
-  (`options.agyOpts`) whenever `idle-timeout` came from the built-in default; claude and codex keep 2m, so a
+  (`options.quietOpts`) whenever `idle-timeout` came from the built-in default; claude and codex keep 2m, so a
   hang in either is still caught there. An explicit flag or config value wins for every executor.
   `Agy.Run` emits the value it runs under as `EventInfo`, which keeps it out of the stagger gate and puts
   it in `events.jsonl`, since `revmux config` reports the knob and not the per-executor result.
@@ -444,10 +444,131 @@ Measured against agy 1.5.16. agy is a peer executor on the shared `proc`, like t
   a failed run reports `result.error` as `EventInfo` and degrades through the no-answer path.
 - There is no session-persistence flag, so every run is a saved agy conversation.
 
+### opencode differences
+
+Measured against opencode 2.4.3 on `openrouter/deepseek/deepseek-v4-flash`. **v2 only**: 1.x has no
+`--standalone` and takes its effort as `--variant`, so supporting both would be two executors behind one
+name, and `preflight.sh` refuses a 1.x it finds on `PATH`. opencode is a peer executor on the shared
+`proc`, and it is the one that fronts many providers, so its model string is opencode's own
+`provider/model` after the first slash: `opencode/openrouter/deepseek/deepseek-v4-flash`.
+
+- **`opencode run` reads the prompt from stdin when stdin is not a TTY**, so the prompt never reaches argv.
+- **Always `--standalone`, because it is what carries the per-run environment.** In 2.4.3 `run` never
+  starts the background service, but without the flag it hands the prompt to one that is already up —
+  and `opencode models` starts one, which then outlives the call — and that service never sees this run's
+  permissions or project switches. With the flag nothing was left running, and SIGTERM/SIGKILL of the
+  process group left no processes. Model discovery is
+  `OPENCODE_CONFIG_PROJECT_DISABLE=1 OPENCODE_DISABLE_PROJECT_CONFIG=1 opencode models --standalone`,
+  run from the trusted launch directory and never inside a PR checkout: `models` loads the project config
+  of the directory it runs in like `run` does.
+- **Both project switches are always `1`, and this is the security boundary.** opencode reads
+  `OPENCODE_CONFIG_PROJECT_DISABLE` first and falls back to `OPENCODE_DISABLE_PROJECT_CONFIG`, so an
+  inherited `0` in the first would turn the project config back on; the appended values win, since exec
+  keeps the last of a duplicated key. Without them a repository's `opencode.json`,
+  `.opencode/opencode.json` and `.opencode/` load: their local MCP servers start and their plugins
+  (`.opencode/plugin`, `.opencode/plugins`) run, on a prompt that only asked for JSON — code from the
+  change under review executing on the reviewer's machine — and an agent rule there is applied after the
+  inline rules. With them, `opencode debug config --standalone` lists only the user's global config and
+  the inline one, and a hostile repo's marker-writing MCP server and plugin wrote nothing. The price is
+  that a root `AGENTS.md` is not loaded; one in a subdirectory still is, once a file beside it is read.
+- **An inherited relative `OPENCODE_CONFIG` or `OPENCODE_CONFIG_DIR` is anchored to the directory revmux
+  started in.** Both load with the project config off, and left relative they resolve in the child's
+  working directory, which under `--workdir` is the reviewed checkout. A value that cannot be anchored is
+  cleared. The launcher anchors them the same way before the overlay shell changes directory.
+- **The user's global config still loads** — `~/.config/opencode`, its MCP servers and its plugins, which
+  start and run. That is not the trust claude extends: claude drops the user's MCP servers through
+  `--strict-mcp-config`, and here an MCP tool would be callable without a prompt, directly or through the
+  `execute` tool. The tool set is therefore closed, below; the plugins still load and run, and nothing
+  revmux passes stops that.
+- **Permissions travel in `OPENCODE_CONFIG_CONTENT`**, the inline config, since no flag sets them; that is
+  what `runSpec.env` exists for. **The set is closed**: `"*": "deny"` first, since the last matching rule
+  wins, then `read`, `grep`, `glob`, `shell`, `webfetch`, `websearch` and `external_directory`. `read`
+  keeps opencode's own `.env` rules — `*.env` and `*.env.*` ask, `*.env.example` allow — and a headless
+  run turns that ask into a refusal. Under it the model listed exactly `glob`, `grep`, `read`, `shell`,
+  `webfetch` and `websearch` as its tools: no edit, write or patch, no `execute`, `question`, `skill`,
+  subagent or MCP tool. Asked to write a file it reaches for a shell redirect instead, the same exposure as
+  claude's Bash. `external_directory` is what a worktree review reading a task directory outside it needs.
+- **The same rules are repeated on `agent.build`**, and `--agent build` pins `run` to it, since a
+  `default_agent` in the user's global config would otherwise pick an agent the copy does not reach.
+  An agent-level rule in the user's *global* config is applied after the top-level ones — `opencode debug
+  agents` reads `edit=deny, edit=allow` — and with only the top-level rules a global
+  `agent.build.permission.edit: allow` let the write tool create a file. With the agent-level copy the
+  closing rules come last. The flip side: a user's own `shell`, `webfetch` or `external_directory` deny
+  does not hold for a reviewer either, since the inline rules win.
+- **A headless run auto-rejects anything left at `ask`** (stderr says `permission requested: shell (ls);
+  auto-rejecting`) and the `tool_use` part comes back with `status: error`. It does not hang, but the
+  reviewer narrows silently, so an errored `tool_use` goes out as `EventInfo` with its error text. `bash`
+  is accepted as an alias of `shell`.
+- **`share` is pinned to `disabled`** (`manual | auto | disabled` in v2) so a user whose own config shares
+  automatically does not upload a review. That the inline value wins over a global `auto` follows from
+  the source order `debug config` reports; it was not exercised, since doing so risks an upload.
+- **`--archived`** keeps each run's session out of the user's session list. Every run is still a saved
+  session; there is no flag to turn that off.
+- **The effort is the model's variant, `provider/model#high`**; there is no `--variant` in v2. Variants are
+  per model and checked before any request: deepseek-v4-flash accepts `high` and `xhigh` and refuses
+  `low`, `medium` and `max` with an `error` event, `Variant unavailable for <model>: low`, and exit 1;
+  a model with no variants refuses every one. A roster entry inherits the profile's effort, as agy's
+  does, so an opencode entry under a profile whose effort its model lacks fails every attempt and
+  degrades — drop the effort from the profile's `model:` and put it on the agents and stages that need
+  it. An effort on a bare `opencode`, written or inherited, has no model to ride on: it is not applied,
+  and is reported as `EventInfo` rather than dropped silently. Whether the variant changes the request is
+  not visible in the debug log; reasoning tokens on one prompt ran 157/0 with none, 184/178 at `#high`
+  and 221/209 at `#xhigh`, which is suggestive and no more.
+- `--format json` writes one event per line: `step_start`, `reasoning`, `text`, `tool_use`, `step_finish`,
+  `retry`, `background_wait` and `error`. **A part arrives once it is complete, never as deltas.** Tools
+  are `read` (`path`), `shell` (`command`, `workdir`), `grep` and `glob` (`pattern`), which `toolArg`
+  already covers.
+- **`retry` is a provider backoff opencode scheduled**:
+  `{"type":"retry","timestamp","messageID","attempt","nextRetryAt","error":{…}}`, the shape read from the
+  2.4.3 JSON writer rather than a capture. It goes out as `EventInfo` with the attempt, the wait and the
+  error, since nothing else is written while it waits and the run would otherwise look stalled.
+  `background_wait` (`jobs: [{id, kind, title}]`) is not decoded.
+- **There is no `--json-schema`.** The executor appends `CodexOutputContract`, and the answer is picked out
+  of the final step's text by opencode's own rules; codex keeps its `extract`.
+  A **candidate** is a top-level object carrying the first key the stage's schema requires (`findings`
+  for find and synthesis, `verdicts` for verify) — the key the pipeline's own `answered` checks, so a
+  synthesis answer that omits its empty `open_questions` is not refused here when the stage would take
+  it — and a `{}` in narration or an `{"edit":"deny"}` snippet is never one.
+  Candidates are compacted, so one answer written twice, once fenced and pretty-printed, is one candidate
+  rather than two.
+  Candidates accumulate across the step's text parts, so a later part holding none keeps them.
+  At the finish the one standing on its own lines — fenced, or alone on
+  them — wins over ones inside a sentence, so a `{"findings":[]}` sample quoted after the real answer
+  cannot pass the review off as empty; failing any such, the only candidate there is. **Two candidates
+  that differ and cannot be told apart are no answer**, since guessing could report a sample as the
+  review. A JSON prefix that runs to the end of its part unclosed makes the step unanswered.
+- **Only a step finishing with `stop` answers.** `tool-calls` means another step follows; `step_start`,
+  `tool_use` and `error` drop what the step held, so narration mid-step cannot make a stall, a crash or a
+  truncation look answered and skip the retry. **`length` is the subtle one**: 2.4.3 continues after it,
+  telling the model not to repeat itself and to break up the rest, in a new step (a third `length` in a
+  row ends the run). So once a step that held answer text — a candidate, or a cut JSON prefix even though
+  it does not decode — finishes with `length`, any later `stop` holds at best the remainder and the run
+  reads as unanswered. A `length` that cut only a tool call or narration leaves the next step free to
+  answer cleanly. deepseek wraps the answer in a ```` ```json ```` fence and sometimes puts a sentence
+  before it in the same part; the sentence is emitted and the fence and the object are not.
+  `archivedPrompt` gives opencode the output contract for the same reason it gives codex one.
+- **`--thinking` puts `reasoning` parts on the stream, and they are the only narration there is.** The part
+  is raw reasoning rather than a summary, a paragraph per step, so only its first line is emitted, the
+  same cut codex's `rolloutTitle` makes.
+- **v2 sends no token total.** Each `step_finish.tokens` carries `input`, `output`, `reasoning` and
+  `cache.read`/`cache.write`, and `Result.Tokens` is the sum of all five over every step. Reading a total
+  that is not there reported every agent as having spent nothing.
+- **No event names the model.** `ActualModel` stays empty rather than echoing the request back as if it
+  were confirmed; the report then shows the requested model alone.
+- An API failure is an `error` event, `{"type":"error","error":{"type","message"}}`, with exit 1, and it
+  goes out as `EventInfo`. No rate limit has been captured, so no pattern is matched.
+- **`ANTHROPIC_API_KEY` is stripped for opencode as for claude**, by the shared `proc.childEnv`, so a
+  headless `opencode/anthropic/…` keyed by it needs `opencode auth login` or
+  `--preserve-anthropic-api-key`, which hands the key to the claude agents as well.
+- opencode is given agy's 5m idle timeout through `options.quietOpts`, with the value emitted as
+  `EventInfo`, on the reasoning that a part arrives only once complete. **No silence near 2m has been
+  seen**: the longest gap in the recorded rounds was 36s, between a `step_start` and its `reasoning`, in a
+  7m adversarial review of 148 events at `#high`.
+
 ### Error and limit patterns
 
 claude gets its rate-limit signal from the typed `rate_limit_event`, so string matching is only needed for codex.
-agy has neither, see above.
+agy and opencode have neither, see above.
 Where patterns are used, tier them: **retry → limit → error**.
 
 - Retry tier covers transient server hiccups: `API Error: 529`, `502`, `503`, `504`.

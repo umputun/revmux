@@ -129,8 +129,8 @@
           <h1>revmux</h1>
           <p class="lede">
             A supervised multi-agent review, normally launched by your coding agent rather than typed by you.
-            revmux spawns <code>claude --print</code>, <code>codex exec</code> and <code>agy --print</code>
-            subprocesses, watches them,
+            revmux spawns <code>claude --print</code>, <code>codex exec</code>, <code>agy --print</code> and
+            <code>opencode run</code> subprocesses, watches them,
             and returns findings on stdout as JSON or markdown.
           </p>
         </div>
@@ -239,8 +239,10 @@ agy plugin install https://github.com/umputun/revmux</pre>
           <li><code>comprehensive-plus</code>: claude, codex and <code>agy</code>, the Antigravity CLI</li>
         </ul>
         <p>
-          A profile or roster entry of your own that names <code>agy</code> needs it installed and signed in
-          as well.
+          A profile or roster entry of your own that names <code>agy</code> or <code>opencode</code> needs it
+          installed and signed in as well. No shipped profile names <code>opencode</code>: it fronts whichever
+          providers you have authenticated with <code>opencode auth login</code>, so it is how a model such as
+          deepseek joins a review, through a <a href="#model-string">model string</a> in a profile of your own.
         </p>
         <p>
           <code>preflight.sh</code> in the shipped skill answers it for any profile and any invocation,
@@ -249,7 +251,10 @@ agy plugin install https://github.com/umputun/revmux</pre>
         <p>
           <code>ANTHROPIC_API_KEY</code> is stripped from the child environment by default so
           <code>claude</code> uses interactive subscription auth. Pass
-          <code>--preserve-anthropic-api-key</code> if you authenticate by key. <code>CLAUDECODE</code> is
+          <code>--preserve-anthropic-api-key</code> if you authenticate by key. The same goes for
+          <code>opencode</code>, so a headless <code>opencode/anthropic/…</code> model keyed by that variable
+          needs <code>opencode auth login</code>, or the flag, which hands the key to the claude agents too.
+          <code>CLAUDECODE</code> is
           always stripped, since a <code>claude</code> child refuses to start when it thinks it is a nested
           session.
         </p>
@@ -275,6 +280,33 @@ agy plugin install https://github.com/umputun/revmux</pre>
           and codex keep the 2m default, and each agy agent logs the value it runs under. Pass
           <code>--idle-timeout</code> or set <code>idle-timeout</code> in the config and every executor,
           agy included, uses that instead.
+        </p>
+        <p>
+          <code>opencode</code> must be v2. It always runs with <code>--standalone</code>, which keeps the
+          prompt from being handed to a background service that never sees the run's own environment, and with
+          both <code>OPENCODE_CONFIG_PROJECT_DISABLE=1</code> and <code>OPENCODE_DISABLE_PROJECT_CONFIG=1</code>,
+          so the reviewed repository's <code>opencode.json</code> and <code>.opencode/</code> never load: they
+          can start MCP servers and plugins, which would be the change under review running code on your
+          machine. The cost is that opencode does not read the repository's root <code>AGENTS.md</code>; one in
+          a subdirectory is still read once a file beside it is. A relative <code>OPENCODE_CONFIG</code> or
+          <code>OPENCODE_CONFIG_DIR</code> you set is resolved against the directory revmux started in, not the
+          reviewed checkout.
+        </p>
+        <p>
+          Your global <code>~/.config/opencode</code> still loads, and its plugins and MCP servers still start.
+          Unlike claude, which drops your MCP servers, opencode would let a reviewer call an MCP tool without a
+          prompt, so revmux closes the tool set instead: an inline config in <code>OPENCODE_CONFIG_CONTENT</code>
+          denies everything, then allows <code>read</code> (keeping opencode's own <code>.env</code> rules),
+          <code>grep</code>, <code>glob</code>, <code>shell</code>, <code>webfetch</code>, <code>websearch</code> and
+          reads outside the working directory. There is no edit, write or patch tool, no subagent and no MCP
+          tool; a redirect can still write a file, the same as claude's Bash. The rules are repeated on the
+          <code>build</code> agent <code>run</code> is pinned to, so an agent rule in your own config cannot reopen
+          them, and that cuts both ways: your own <code>shell</code>, <code>webfetch</code> or
+          <code>external_directory</code> deny does not hold for a reviewer either. <code>share</code> is pinned
+          to <code>disabled</code> and sessions are created archived. opencode has no schema flag, so it gets
+          codex's output contract and the answer is read from the text of its final step. It reports no model
+          on its stream, so <code>actual_model</code> is empty for an opencode agent. It shares agy's 5m idle
+          timeout for the same reason: a thinking step writes nothing until it is done.
         </p>
 
         <h2 id="quick-start">Quick start <a class="anchor" href="#quick-start">#</a></h2>
@@ -357,7 +389,7 @@ revmux --task pr-123 --run 02-after-fix &gt; findings.json</pre>
         <h2 id="supervision">Supervision and degrade <a class="anchor" href="#supervision">#</a></h2>
         <p>
           A <strong>finder</strong> that produces no output for <code>--idle-timeout</code> (2m by default, 5m
-          for an agy agent when unset) is
+          for an agy or opencode agent when unset) is
           killed and retried once, after a short jittered pause so the relaunch does not land in whatever
           window killed it. So is one that exceeds <code>--hard-timeout</code> (20m per attempt). On a
           second failure the agent is marked degraded and the run continues: the report banner names the
@@ -597,10 +629,10 @@ agents:
           lenses define the job independently of the runner.
         </p>
 
-        <h3>The model string</h3>
+        <h3 id="model-string">The model string</h3>
         <p>
           One <code>model</code> string selects the binary, the model and the effort together. The binary leads
-          and is mandatory, <code>claude</code>, <code>codex</code> or <code>agy</code>, so a value validates itself and
+          and is mandatory, <code>claude</code>, <code>codex</code>, <code>agy</code> or <code>opencode</code>, so a value validates itself and
           revmux never has to guess which CLI runs <code>gpt-6.2-sol</code> from a catalog of model names that
           would go stale.
         </p>
@@ -608,7 +640,9 @@ agents:
 claude/opus:high         fully specified
 codex/gpt-6.2-sol          effort falls back to the profile's, then the binary's
 codex:high               codex's default model at high effort
-agy/gemini-4-neon:high   an agy model family at one of its efforts</pre>
+agy/gemini-4-neon:high   an agy model family at one of its efforts
+opencode/openrouter/deepseek/deepseek-v4-flash:high
+                         opencode's own provider/model, effort as its #variant</pre>
         <p>
           The three travel together because they are not independent: <code>opus</code> means nothing to codex.
           A file cannot state a pairing that will not run, and an entry naming a different binary than the
@@ -616,6 +650,9 @@ agy/gemini-4-neon:high   an agy model family at one of its efforts</pre>
           refused, since <code>claude/</code> is a second spelling of <code>claude</code>. It parses on the first
           <code>/</code> so a model whose own name has one survives, and on the last <code>:</code>, whose
           suffix must be a real effort: <code>:hgih</code> is a load error rather than a typo nobody sees.
+          opencode is the exception, because its model ids carry colons of their own: under
+          <code>opencode/</code> a suffix that is not an effort stays part of the model, and a typo there fails
+          at launch instead.
         </p>
         <p>
           An agy model is written as its family, <code>gemini-4-neon</code>, with the effort after the colon.
@@ -623,6 +660,30 @@ agy/gemini-4-neon:high   an agy model family at one of its efforts</pre>
           variant beside a different effort, including one inherited from the profile, so the reviewer
           fails every attempt. The effort, written or inherited, must be one agy offers for that family.
         </p>
+        <p>
+          An opencode model is everything after the first slash, opencode's own <code>provider/model</code> as
+          <code>OPENCODE_CONFIG_PROJECT_DISABLE=1 OPENCODE_DISABLE_PROJECT_CONFIG=1 opencode models --standalone</code>
+          lists it. Run that from the directory you launch reviews from, never inside a pull request's checkout:
+          <code>models</code> loads the project config of wherever it runs. The effort becomes its variant,
+          <code>provider/model#high</code>. Variants are per model and an unavailable one fails the run before
+          any request, and a model with no variants refuses every effort, an inherited one included. An effort
+          on a bare <code>opencode</code>, written or inherited, has no model to attach to and is not applied.
+          So when a profile mixes opencode with other binaries, drop the effort from the profile's
+          <code>model:</code> and put it on the agents and stages that need it. A colon in the model id, as in <code>ollama/qwen3:8b</code> or an OpenRouter
+          <code>:free</code> variant, stays part of the model unless what follows it is an effort word, so
+          <code>opencode/ollama/qwen3:8b:high</code> is that model at <code>high</code>. A claude review with a deepseek peer is a profile of your own, under
+          <code>~/.config/revmux/prompts/profiles/</code> or <code>./.revmux/prompts/profiles/</code>:
+        </p>
+        <pre class="code">---
+description: claude lenses with a deepseek adversarial peer
+model: claude/opus:high
+agents:
+  - {name: bugs+impl,    lenses: [bugs, impl]}
+  - {name: arch+quality, lenses: [architecture, quality]}
+  - {name: docs+tests,   lenses: [docs, tests, comments]}
+  - {name: adversarial,  lenses: [adversarial], model: opencode/openrouter/deepseek/deepseek-v4-flash:high}
+---
+&lt;the body of a shipped profile, such as claude-only.md&gt;</pre>
         <p>
           A stage resolves through three layers in turn: its <code>stages:</code> override, the stage file's own
           <code>model:</code>, then the profile's. The shipped <code>synthesis.md</code> and
@@ -758,8 +819,8 @@ receives, including what counts as critical, major and minor here.</pre>
           selects which binary runs it. There is no codex-specific prompt file: codex is an entry whose
           <code>model:</code> names it, composing <code>lenses/adversarial.md</code>, so the adversarial lens
           runs on claude by changing one word and <code>bugs</code> runs on codex the same way. Lens text stays
-          executor-agnostic, and the output-contract difference (claude has <code>--json-schema</code>, codex
-          does not) is injected by the executor.
+          executor-agnostic, and the output-contract difference (claude and agy have <code>--json-schema</code>,
+          codex and opencode do not) is injected by the executor.
         </p>
         <div class="scroll-x">
           <table class="tbl">
@@ -820,7 +881,7 @@ receives, including what counts as critical, major and minor here.</pre>
               <tr><th>flag</th><th>default</th><th>meaning</th></tr>
             </thead>
             <tbody>
-              <tr><td>--idle-timeout</td><td>2m</td><td class="prose">kill and retry an agent after this long with no output; an agy agent gets 5m when it is not set</td></tr>
+              <tr><td>--idle-timeout</td><td>2m</td><td class="prose">kill and retry an agent after this long with no output; an agy or opencode agent gets 5m when it is not set</td></tr>
               <tr><td>--hard-timeout</td><td>20m</td><td class="prose">kill an agent after this long, per attempt</td></tr>
               <tr><td>--stagger-delay</td><td>30s</td><td class="prose">how long to wait for the first agent before releasing the rest</td></tr>
               <tr><td>--max-parallel</td><td>6</td><td class="prose">how many agents run at once</td></tr>
@@ -895,7 +956,7 @@ receives, including what counts as critical, major and minor here.</pre>
           <code>stats.tokens</code>, and <code>manifest.json</code> repeats it as its top-level <code>stages</code>,
           with the run total in its top-level <code>tokens</code>. A stage snapshot is written as its own stage finishes,
           so it lists only the stages done by then, and its entries add up to its own <code>stats.tokens</code>.
-          Counts are not the same quantity across executors, and find's may add up claude, codex and agy agents
+          Counts are not the same quantity across executors, and find's may add up claude, codex, agy and opencode agents
           together, so compare stage counts only within one executor.
         </p>
         <p>
@@ -1143,7 +1204,7 @@ receives, including what counts as critical, major and minor here.</pre>
                 "roster": [...], "stages": [...]}],
   "lenses": [{"name": "adversarial", "description": "..."}],
   "stages": [{"name": "synthesis", "description": "..."}],
-  "vocabulary": {"executors": ["claude", "codex", "agy"],
+  "vocabulary": {"executors": ["claude", "codex", "agy", "opencode"],
                  "efforts": ["low", "medium", "high", "xhigh", "max"]},
   "paths": {
     "tasks_dir": "/abs/project/.revmux/tasks",

@@ -122,9 +122,9 @@ func (c *Codex) args(req Request) []string {
 	return argv
 }
 
-// CodexOutputContract is codex's substitute for claude's --json-schema, appended to every prompt Run
-// dispatches. The schema comes off the request, so a codex entry running synthesis or verify asks for
-// that stage's shape. Exported because Run appends it after the caller archived the composed prompt, and
+// CodexOutputContract is the substitute for claude's --json-schema that codex and opencode append to
+// every prompt they dispatch, neither having a schema flag. The schema comes off the request, so an entry
+// running synthesis or verify asks for that stage's shape. Exported because Run appends it after the caller archived the composed prompt, and
 // an archived prompt missing it describes a run that did not happen.
 func CodexOutputContract(schema json.RawMessage) string {
 	if len(schema) == 0 {

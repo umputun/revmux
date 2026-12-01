@@ -8,7 +8,7 @@
 # single uncommented line marks it customized and is left untouched.
 
 # how long an agent may go without output before it is killed and retried;
-# while this stays commented out, an agy agent gets 5m instead
+# while this stays commented out, an agy or opencode agent gets 5m instead
 # idle-timeout = 2m
 
 # how long one attempt may run; a retried agent gets this budget again

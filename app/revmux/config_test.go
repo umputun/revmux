@@ -575,7 +575,7 @@ func TestOptions_executorOpts(t *testing.T) {
 		"the subprocess runs where {{WORKDIR}} points, never where the raw flag does")
 }
 
-func TestOptions_agyOpts(t *testing.T) {
+func TestOptions_quietOpts(t *testing.T) {
 	tests := []struct {
 		name    string
 		origins map[string]string
@@ -593,7 +593,7 @@ func TestOptions_agyOpts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			o := options{IdleTimeout: tt.idle, HardTimeout: time.Hour, knobOrigins: tt.origins}
 			base := o.executorOpts(reviewContext{WorkDir: "/w"}, nil)
-			got := o.agyOpts(base)
+			got := o.quietOpts(base)
 			assert.Equal(t, tt.want, got.IdleTimeout)
 			base.IdleTimeout = tt.want
 			assert.Equal(t, base, got, "only the idle timeout differs from what claude and codex get")

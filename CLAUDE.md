@@ -1,7 +1,7 @@
 # revmux — project notes
 
-revmux runs a structured multi-agent code review by spawning and supervising `claude --print`, `codex exec`
-and `agy --print` subprocesses, then returns findings.
+revmux runs a structured multi-agent code review by spawning and supervising `claude --print`, `codex exec`,
+`agy --print` and `opencode run` subprocesses, then returns findings.
 It exists because agent fan-out driven from inside an AI coding session is unobservable and unrecoverable:
 agents go silent for minutes, sometimes never return, and the caller has no timeout, no kill, no retry and no progress.
 
@@ -85,7 +85,7 @@ produces a binary named `revmux`, since Go names it after the last path element.
 - `app/revmux/artifacts.go` — the artifacts `package main` owns: `manifest.json`, `report.md`, `findings.json`
 - `app/revmux/progress.go` — the non-TTY event subscriber (timestamped lines to stderr), plus the run's closing
   summary, which the pipeline emits no event for
-- `app/executor/` — supervised subprocess execution for claude, codex and agy
+- `app/executor/` — supervised subprocess execution for claude, codex, agy and opencode
 - `app/prompt/` — front matter and roster parsing, lens composition, `{{VAR}}` substitution, `go:embed` defaults
 - `app/pipeline/` — the three stages, fan-out, stagger, degrade policy, typed event channel
 - `app/finding/` — `Finding` and `Report` types, the per-stage JSON schemas, markdown and JSON rendering
@@ -245,7 +245,7 @@ the final report, so a round directory holds:
 ├── stages/           findings after find, after synthesis, after verify
 ├── events.jsonl      revmux's own decisions: what resolved, stalls, retries, degrades, stage changes, a cancel
 ├── agents/           verbatim tees, own subdir for the same reason
-│                     <agent>.jsonl claude or agy stream-json, <agent>.log codex prose,
+│                     <agent>.jsonl claude, agy or opencode JSON, <agent>.log codex prose,
 │                     <agent>.retry.jsonl the second attempt when one is retried
 └── report.md, findings.json
 ```
@@ -343,7 +343,7 @@ There is no codex-specific prompt file — the shipped `adversarial` entry compo
 An agent is named for its lens, never for its binary: the exception is agents within one profile that
 carry identical lens sets, where the runner is the only thing distinguishing them — every agent of
 `grill-me` and `expert`, and the two adversarial peers of `comprehensive-plus`.
-Lens text stays executor-agnostic; the output-contract difference (claude has `--json-schema`, codex does not)
+Lens text stays executor-agnostic; the output-contract difference (claude and agy have `--json-schema`, codex and opencode do not)
 is injected by the executor, never authored into a lens file.
 A roster entry also carries an optional `color` — an ANSI-16 name or `#RRGGBB` — resolved in `app/prompt`
 and handed to both renderers, so the TUI and `--no-tui` never color the same agent differently.
@@ -704,7 +704,7 @@ Every animation is disabled under `prefers-reduced-motion`.
 
 Detailed per-subsystem engineering notes live in `.claude/rules/*.md`, each scoped with `paths:` frontmatter.
 
-- `.claude/rules/executor.md` — subprocess supervision, verified `claude`, `codex` and `agy` CLI behavior, stream decoding
+- `.claude/rules/executor.md` — subprocess supervision, verified `claude`, `codex`, `agy` and `opencode` CLI behavior, stream decoding
 - `.claude/rules/pipeline.md` — the three-stage contract, degrade policy, stagger, event channel
 - `.claude/rules/prompts.md` — front matter, roster resolution, lens composition, config precedence
 - `.claude/rules/tui.md` — bubbletea conventions and the lipgloss/ANSI traps

@@ -29,8 +29,9 @@ var revision = "unknown"
 
 // the roster executors that are not claude, which is the default.
 const (
-	executorCodex = "codex"
-	executorAgy   = "agy"
+	executorCodex    = "codex"
+	executorAgy      = "agy"
+	executorOpencode = "opencode"
 )
 
 // agentRetryDelay is the floor an agent waits before its one retry, which the pipeline jitters up to
@@ -399,13 +400,17 @@ func (o runOpts) runnerFactory(rc reviewContext) func(pipeline.RunnerSpec) pipel
 		runner = executor.NewRunner()
 	}
 	claude, codex := executor.NewClaude(runner, eo), executor.NewCodex(runner, eo)
-	agy := executor.NewAgy(runner, o.opts.agyOpts(eo))
+	agy := executor.NewAgy(runner, o.opts.quietOpts(eo))
+	// opencode shares agy's blind window, a thinking step that writes nothing until it is done
+	opencode := executor.NewOpencode(runner, o.opts.quietOpts(eo))
 	return func(spec pipeline.RunnerSpec) pipeline.Runner {
 		switch spec.Executor {
 		case executorCodex:
 			return codex
 		case executorAgy:
 			return agy
+		case executorOpencode:
+			return opencode
 		}
 		return claude
 	}
