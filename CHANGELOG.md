@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.4.1
+
+**Improvements**
+- show what resolved at launch: prompt layers, runners and stage prompts #65 @umputun
+- split the shipped SKILL.md into references, so agy loads the whole skill #69 @umputun
+- bump github.com/charmbracelet/x/ansi from 0.11.10 to 0.12.0 #66 @app/dependabot
+- send first-time feature proposals to Discussions a2942d8
+
+**Bug Fixes**
+- record a canceled run and stop before the next stage #65 @umputun
+
 ## v0.4.0
 
 **New Features**
