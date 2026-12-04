@@ -141,9 +141,9 @@ func New(cfg Config) *Pipeline {
 	}
 }
 
-// Events returns the event channel. It has exactly one reader — the active renderer — because a Go
-// channel distributes rather than broadcasts, so a second subscriber would take an arbitrary half of
-// the events. The archive is written from emit instead.
+// Events returns the event channel. It has exactly one reader — the active renderer, or the progress
+// bar's tee that forwards to it — because a Go channel distributes rather than broadcasts, so a second
+// subscriber would take an arbitrary half of the events. The archive is written from emit instead.
 func (p *Pipeline) Events() <-chan Event { return p.events }
 
 // Run executes the stages and returns the report. A failed archive write comes back as an error

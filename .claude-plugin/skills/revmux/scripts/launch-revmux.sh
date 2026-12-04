@@ -375,7 +375,7 @@ recover_agterm_context
 # --block would surface as an exit code in revmux's own 0/1/2 vocabulary - so ask the CLI rather than
 # assume, and fall back to the floating panel every version has.
 agterm_supports_pane_overlay() {
-    "$AGTERMCTL" session overlay open --help 2>/dev/null | grep -q -- '--pane'
+    grep -q -- '--pane' <<<"$("$AGTERMCTL" session overlay open --help 2>/dev/null)"
 }
 
 # the calling session's split state and its own solid background color, read in one tree call and
@@ -505,7 +505,7 @@ if [ -n "${AGTERM_SESSION_ID:-}" ] && [ -n "$AGTERMCTL" ]; then
     # report, which is also what revmux writes when it exits 2 on a failed archive write - retrying
     # there would run the whole review a second time.
     if [ "$rc" -ne 0 ] && [ "${AGTERM_GEOMETRY[0]}" = "--pane" ] &&
-        printf '%s' "$AGTERM_ERR" | grep -qE 'pane overlay already open|pane not visible'; then
+        grep -qE 'pane overlay already open|pane not visible' <<<"$AGTERM_ERR"; then
         rc=0
         agt session overlay open "$REVMUX_CMD" --target "$AGTERM_SESSION_ID" \
             --cwd "$CWD" --size-percent "${REVMUX_AGTERM_PERCENT:-80}" \

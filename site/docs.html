@@ -1178,6 +1178,19 @@ receives, including what counts as critical, major and minor here.</pre>
           further stage, exits <code>2</code>, and its log and <code>events.jsonl</code> end on the stage the
           cancel was seen in and what caused it.
         </p>
+        <p>
+          In Ghostty 1.2.0 or later, and in agterm versions that display terminal progress, a progress bar
+          shows while the review runs. It is sent with the <code>OSC 9;4</code> escape to the controlling
+          terminal, never to stdout. It is indeterminate until the finished share reaches 1%, then the share of roster
+          agents and later stages finished, and it holds during verify, whose length is unknown until it ends.
+          revmux clears it before the findings browser opens and whenever the run returns; after a hard kill
+          the terminal drops it on its own a few seconds later. Other terminals get nothing, since some read
+          the same escape as a desktop notification. revmux sends the bar only when
+          <code>TERM_PROGRAM</code>, and <code>TERM_PROGRAM_VERSION</code> for Ghostty, name a supported
+          terminal and its controlling terminal opens. A run inside tmux or over ssh usually shows no bar,
+          since tmux replaces <code>TERM_PROGRAM</code> and ssh does not pass it on by default, and a run
+          with no controlling terminal, such as one started in the background by an agent, shows none.
+        </p>
 
         <h2 id="config">revmux config <a class="anchor" href="#config">#</a></h2>
         <p>

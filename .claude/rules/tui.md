@@ -53,8 +53,10 @@ expecting to watch the run — that check would silently disable the TUI in one 
 That same tty handle is the program's **input** as well as its output: pass it to both `tea.WithInput` and
 `tea.WithOutput`. Leaving input at bubbletea's `os.Stdin` default makes the key bindings work only when
 stdin happens to be a terminal, which is not safe for a binary whose caller is a model, and it is unrelated
-to the condition the gate actually tests. `package main` opens it, hands it over, and closes it after the
-program returns.
+to the condition the gate actually tests. `package main` opens it and hands it over.
+It never closes it: bubbletea's initial size check reads the descriptor from a goroutine `Wait` cannot join,
+so a close after `Wait` races that read, and the process exits with the file instead.
+The terminal progress bar writes its escapes to the same handle while the program runs.
 
 `--no-tui` and a non-openable tty both fall back to the plain stderr renderer over the same event channel.
 

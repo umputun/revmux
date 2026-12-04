@@ -831,7 +831,7 @@ func TestRunOpts_render(t *testing.T) {
 		ro := r.opts()
 		open, _, press := ttyPair(t)
 		ro.openTTY = open
-		holdKey(t, press, "q")
+		holdKey(t, press)
 
 		finished(t, ro, finding.Report{Findings: []finding.Finding{{Title: "unchecked error"}}}, nil, nil)
 		assert.Empty(t, r.stdout.String(), "the browser renders the report, it does not write it")
@@ -869,7 +869,7 @@ func TestRun_reportWrittenOnce(t *testing.T) {
 			assert.True(t, snapshotted.Load(), "the tty snapshot must finish before the first review process starts")
 			return newRunner(spec)
 		}
-		holdKey(t, press, "q")
+		holdKey(t, press)
 
 		assert.Equal(t, 1, run(ro))
 		out := r.stdout.String()
@@ -971,7 +971,7 @@ func TestRun_ttyGate(t *testing.T) {
 		ro := r.opts()
 		open, _, press := ttyPair(t)
 		ro.openTTY = open
-		holdKey(t, press, "q")
+		holdKey(t, press)
 
 		out := redirected(t, ro)
 
@@ -1053,7 +1053,7 @@ func ttyPair(t *testing.T) (open func() (*os.File, error), frames func() string,
 		}
 }
 
-// holdKey presses one key on the pty until the test is over, which is how a test closes the findings
+// holdKey presses q on the pty until the test is over, which is how a test closes the findings
 // browser. A single press cannot: q is inert until the report reaches the browser, and the report is
 // handed over by the same call the test is blocked in, so the one press that would work has to land
 // after it.
@@ -1062,7 +1062,7 @@ func ttyPair(t *testing.T) (open func() (*os.File, error), frames func() string,
 // the program, and the pty is torn down by ttyPair's cleanup around the same time — so a write that
 // lands in that window fails with EIO, and asserting on it would turn the shutdown this is driving
 // into a failure whose timing is what decides it.
-func holdKey(t *testing.T, press func(string) error, k string) {
+func holdKey(t *testing.T, press func(string) error) {
 	t.Helper()
 	stop, wg := make(chan struct{}), &sync.WaitGroup{}
 	wg.Add(1)
@@ -1074,7 +1074,7 @@ func holdKey(t *testing.T, press func(string) error, k string) {
 			case <-stop:
 				return
 			case <-time.After(20 * time.Millisecond):
-				if err := press(k); err != nil {
+				if err := press("q"); err != nil {
 					return
 				}
 			}
