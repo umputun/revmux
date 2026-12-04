@@ -236,6 +236,20 @@ func TestRun_terminalProgressBar(t *testing.T) {
 		assert.Equal(t, 0, run(ro))
 		assert.Contains(t, r.stderr.String(), "── find ──")
 	})
+
+	t.Run("a supported terminal with no tty to open gets no bar", func(t *testing.T) {
+		o := base(t)
+		o.NoTUI = true
+		r := newRunOpts(t, o)
+		r.result = found
+		ro := r.opts()
+		ro.getenv = agterm
+		ro.openTTY = func() (*os.File, error) { return nil, os.ErrNotExist }
+
+		assert.Equal(t, 0, run(ro))
+		assert.Contains(t, r.stderr.String(), "── find ──")
+		assert.NotContains(t, r.stdout.String(), "\x1b]9;4")
+	})
 }
 
 func names(n int) []string {
