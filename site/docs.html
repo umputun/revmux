@@ -1181,7 +1181,7 @@ receives, including what counts as critical, major and minor here.</pre>
         <p>
           In Ghostty 1.2.0 or later, and in agterm versions that display terminal progress, a progress bar
           shows while the review runs. It is sent with the <code>OSC 9;4</code> escape to the controlling
-          terminal, never to stdout. It is indeterminate until the run resolves, then the share of roster
+          terminal, never to stdout. It is indeterminate until the finished share reaches 1%, then the share of roster
           agents and later stages finished, and it holds during verify, whose length is unknown until it ends.
           revmux clears it before the findings browser opens and whenever the run returns; after a hard kill
           the terminal drops it on its own a few seconds later. Other terminals get nothing, since some read

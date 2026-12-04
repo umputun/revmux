@@ -132,18 +132,22 @@ func (b *termBar) observe(ev pipeline.Event) {
 	}
 }
 
-// sequence is the escape for the current state: indeterminate until the launch says how much work
-// there is, the finished share after that.
+// sequence is the escape for the current state: indeterminate until the finished share reaches a
+// whole percent, that share after. A 0% bar has no length, so sending one would leave the run looking
+// barless until something finished.
 func (b *termBar) sequence() string {
-	total := len(b.roster) + len(b.stages)
-	if total == 0 {
-		return ansi.SetIndeterminateProgressBar
-	}
 	done := len(b.finished)
 	if b.findOver {
 		done = len(b.roster) + b.credited
 	}
-	return ansi.SetProgressBar(done * 100 / total)
+	if done == 0 {
+		return ansi.SetIndeterminateProgressBar
+	}
+	pct := done * 100 / (len(b.roster) + len(b.stages))
+	if pct == 0 {
+		return ansi.SetIndeterminateProgressBar
+	}
+	return ansi.SetProgressBar(pct)
 }
 
 // send writes one sequence. A failed write is not worth a word: the bar is a courtesy, and the terminal

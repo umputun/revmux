@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -68,30 +69,32 @@ func TestTermBar_observe(t *testing.T) {
 		{name: "full run, verify holds the share it starts at",
 			events: []pipeline.Event{launch([]string{"bugs", "impl"}, false, false), stage("find"), done("bugs"),
 				degraded("impl"), stage("synthesis"), done("synthesis"), stage("verify"), done("bugs"), done("internal")},
-			want: []string{ansi.SetProgressBar(0), ansi.SetProgressBar(25), ansi.SetProgressBar(50),
-				ansi.SetProgressBar(75)}},
+			want: []string{ansi.SetProgressBar(25), ansi.SetProgressBar(50), ansi.SetProgressBar(75)}},
 		{name: "a finished agent counts once",
 			events: []pipeline.Event{launch([]string{"bugs", "impl"}, true, true), stage("find"), done("bugs"),
 				done("bugs"), degraded("bugs")},
-			want: []string{ansi.SetProgressBar(0), ansi.SetProgressBar(50)}},
+			want: []string{ansi.SetProgressBar(50)}},
 		{name: "skipped stages are no work",
 			events: []pipeline.Event{launch([]string{"bugs", "impl"}, true, true), stage("find"), done("bugs"),
 				done("impl")},
-			want: []string{ansi.SetProgressBar(0), ansi.SetProgressBar(50), ansi.SetProgressBar(100)}},
+			want: []string{ansi.SetProgressBar(50), ansi.SetProgressBar(100)}},
 		{name: "a stage event recovers a dropped agent_done",
 			events: []pipeline.Event{launch([]string{"bugs", "impl"}, false, true), stage("find"), done("bugs"),
 				stage("synthesis")},
-			want: []string{ansi.SetProgressBar(0), ansi.SetProgressBar(33), ansi.SetProgressBar(66)}},
+			want: []string{ansi.SetProgressBar(33), ansi.SetProgressBar(66)}},
 		{name: "a verify start recovers a dropped synthesis start",
 			events: []pipeline.Event{launch([]string{"bugs"}, false, false), stage("find"), stage("verify")},
-			want:   []string{ansi.SetProgressBar(0), ansi.SetProgressBar(66)}},
+			want:   []string{ansi.SetProgressBar(66)}},
 		{name: "an agent finishing after find is over is not find's",
 			events: []pipeline.Event{launch([]string{"bugs", "impl"}, false, true), stage("find"),
 				stage("synthesis"), done("bugs")},
-			want: []string{ansi.SetProgressBar(0), ansi.SetProgressBar(66)}},
+			want: []string{ansi.SetProgressBar(66)}},
 		{name: "an agent outside the roster is not work",
 			events: []pipeline.Event{launch([]string{"bugs"}, true, true), stage("find"), done("stranger")},
-			want:   []string{ansi.SetProgressBar(0)}},
+			want:   nil},
+		{name: "a share below one percent stays indeterminate",
+			events: []pipeline.Event{launch(names(150), true, true), stage("find"), done("a0"), done("a1")},
+			want:   []string{ansi.SetProgressBar(1)}},
 		{name: "before the launch nothing changes",
 			events: []pipeline.Event{stage("find"), done("bugs"), {Kind: pipeline.EventAgentActivity, Agent: "bugs"}},
 			want:   nil},
@@ -131,7 +134,7 @@ func TestTermBar_tee(t *testing.T) {
 		}
 		<-ended
 		assert.Equal(t, []pipeline.EventKind{pipeline.EventResolved, pipeline.EventStage, pipeline.EventAgentDone}, got)
-		assert.Equal(t, []string{ansi.SetIndeterminateProgressBar, ansi.SetProgressBar(0), ansi.SetProgressBar(100),
+		assert.Equal(t, []string{ansi.SetIndeterminateProgressBar, ansi.SetProgressBar(100),
 			ansi.ResetProgressBar}, w.seqs)
 	})
 
@@ -161,9 +164,8 @@ func TestTermBar_tee(t *testing.T) {
 		assert.Equal(t, ansi.SetIndeterminateProgressBar, <-w.ch)
 
 		src <- resolved
-		assert.Equal(t, ansi.SetProgressBar(0), <-w.ch)
 		tick <- time.Time{}
-		assert.Equal(t, ansi.SetProgressBar(0), <-w.ch, "the current state goes out again")
+		assert.Equal(t, ansi.SetIndeterminateProgressBar, <-w.ch, "the current state goes out again")
 
 		assert.Equal(t, pipeline.EventResolved, (<-out).Kind)
 		close(src)
@@ -234,6 +236,14 @@ func TestRun_terminalProgressBar(t *testing.T) {
 		assert.Equal(t, 0, run(ro))
 		assert.Contains(t, r.stderr.String(), "── find ──")
 	})
+}
+
+func names(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = "a" + strconv.Itoa(i)
+	}
+	return out
 }
 
 type seqWriter struct{ seqs []string }
