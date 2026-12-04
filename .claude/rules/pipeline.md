@@ -274,6 +274,9 @@ find's count is its agents' sum, so the stage entries add up to the run total ex
 The pipeline is headless and knows nothing about terminals.
 `Events()` returns one buffered channel with **exactly one reader**: the active renderer,
 either `app/revmux/progress.go` or `app/ui`, never both.
+When the terminal shows a progress bar, that reader is the bar's tee in `app/revmux/termbar.go`, which
+forwards every event to the renderer in order. It is one goroutine in front of the renderer, not a
+second subscriber, and with no bar the renderer reads `Events()` directly.
 
 - A blocked renderer must never stall the pipeline. Buffer, and drop or coalesce rather than block.
 - Every new `EventKind` needs a case in **both** renderers, or it is invisible in one of them.

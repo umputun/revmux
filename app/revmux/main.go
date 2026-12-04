@@ -54,7 +54,9 @@ type runOpts struct {
 	stdout     io.Writer
 	stderr     io.Writer
 	openTTY    func() (*os.File, error)
-	newRunner  func(pipeline.RunnerSpec) pipeline.Runner
+	// getenv reads the terminal's identity for the progress bar gate; nil shows no bar
+	getenv    func(string) string
+	newRunner func(pipeline.RunnerSpec) pipeline.Runner
 	// cmdRunner starts the model CLIs; nil is the real one
 	cmdRunner executor.CommandRunner
 	snapshot  func(reviewContext) []ui.InputDocument
@@ -83,7 +85,7 @@ func main() {
 
 	os.Exit(run(runOpts{
 		opts: o, clock: executor.NewClock(), retryDelay: agentRetryDelay,
-		stdout: os.Stdout, stderr: os.Stderr, openTTY: openTTY,
+		stdout: os.Stdout, stderr: os.Stderr, openTTY: openTTY, getenv: os.Getenv,
 	}))
 }
 
@@ -272,12 +274,14 @@ func (o runOpts) review(ctx context.Context, review configuredReview) (finding.R
 }
 
 // renderer is the active event subscriber, held so the finished report can be handed to it and the
-// run can wait for it to release the terminal. Exactly one of the two fields is set: prog under the
-// TUI, which browses the report, and plain under the stderr renderer, which summarizes it.
+// run can wait for it to release the terminal. Exactly one of prog and plain is set: prog under the
+// TUI, which browses the report, and plain under the stderr renderer, which summarizes it. bar closes
+// once the terminal progress bar is cleared, and is nil when there is no bar.
 type renderer struct {
 	prog  *tea.Program
 	plain *progress
 	done  chan struct{}
+	bar   chan struct{}
 }
 
 // renderConfig keeps every renderer input together. The plain renderer uses roster, events and roots;
@@ -306,17 +310,19 @@ func (o runOpts) displayRoots() ui.DisplayRoots {
 }
 
 // render subscribes the active renderer to the run's events — the TUI when the tty opens, the plain
-// stderr renderer otherwise. Exactly one of them reads the channel: a Go channel distributes rather
-// than broadcasts, so a second reader would take an arbitrary half of the events.
+// stderr renderer otherwise. Exactly one goroutine reads the pipeline's channel, the renderer or the
+// progress bar's tee in front of it: a Go channel distributes rather than broadcasts, so a second
+// reader would take an arbitrary half of the events.
 func (o runOpts) render(cfg renderConfig) *renderer {
 	r := &renderer{done: make(chan struct{})}
 
 	tty := o.tty()
+	events := o.withBar(r, tty, cfg.events)
 	if tty == nil {
 		r.plain = &progress{w: o.stderr, roster: cfg.roster, roots: cfg.roots}
 		go func() {
 			defer close(r.done)
-			r.plain.run(cfg.events)
+			r.plain.run(events)
 		}()
 		return r
 	}
@@ -325,7 +331,7 @@ func (o runOpts) render(cfg renderConfig) *renderer {
 	// the frame lands on, and profiling stdout instead loses every color whenever the report is piped
 	documents := o.inputDocuments(cfg.context)
 	m := ui.New(ui.ModelConfig{
-		Roster: cfg.roster, Events: cfg.events, Output: tty, AutoExit: o.opts.AutoExit,
+		Roster: cfg.roster, Events: events, Output: tty, AutoExit: o.opts.AutoExit,
 		Task: cfg.task, Run: cfg.run, Profile: cfg.profile, Inputs: documents, Roots: cfg.roots,
 	})
 	r.prog = tea.NewProgram(m, tea.WithInput(tty), tea.WithOutput(tty), tea.WithAltScreen())
@@ -345,6 +351,36 @@ func (o runOpts) render(cfg renderConfig) *renderer {
 	return r
 }
 
+// withBar puts the terminal progress bar in front of the renderer and returns the channel the renderer
+// reads. Under the TUI the bar writes to tty, the one file bubbletea draws on, so an escape never lands
+// inside a frame: Go serializes whole writes on one file, and bubbletea writes each frame in one.
+func (o runOpts) withBar(r *renderer, tty *os.File, events <-chan pipeline.Event) <-chan pipeline.Event {
+	if !o.barSupported() || o.openTTY == nil {
+		return events
+	}
+	w, owned := tty, false
+	if w == nil {
+		f, err := o.openTTY()
+		if err != nil {
+			return events
+		}
+		w, owned = f, true
+	}
+
+	out := make(chan pipeline.Event, cap(events))
+	ticker := time.NewTicker(barResend)
+	r.bar = make(chan struct{})
+	go func() {
+		defer close(r.bar)
+		defer ticker.Stop()
+		(&termBar{w: w}).tee(events, out, r.done, ticker.C)
+		if owned {
+			_ = w.Close()
+		}
+	}()
+	return out
+}
+
 func (o runOpts) inputDocuments(rc reviewContext) []ui.InputDocument {
 	if o.snapshot != nil {
 		return o.snapshot(rc)
@@ -356,11 +392,16 @@ func (o runOpts) inputDocuments(rc reviewContext) []ui.InputDocument {
 }
 
 // finish hands the report to the findings browser and waits for the reader to close it. A failed run has
-// nothing to browse, so the program is asked to quit instead. The wait keeps the report off stdout until
+// nothing to browse, so the program is asked to quit instead. The progress bar is cleared first: the
+// pipeline has closed its channel by now, and a finished review must not keep a live bar while the
+// reader browses. The wait keeps the report off stdout until
 // the terminal is free. The stderr renderer is summarized after that wait, since its own goroutine
 // writes the event lines. arcErr gates only the stderr summary — the browser still opens, because the
 // findings are sound and are all that survives a round nothing can be read back from.
 func (r *renderer) finish(rep finding.Report, err, arcErr error) {
+	if r.bar != nil {
+		<-r.bar
+	}
 	switch {
 	case r.prog == nil:
 	case err != nil:
