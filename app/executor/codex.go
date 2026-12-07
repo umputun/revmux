@@ -112,8 +112,8 @@ func (c *Codex) args(req Request) []string {
 	if sandbox == "" {
 		sandbox = "read-only"
 	}
-	// exec honors the user's configured approval_policy (codex 0.174+), and an escalation approved there
-	// runs outside the sandbox, so the policy is pinned to never beside it.
+	// exec honors the user's configured approval_policy (always since codex 0.174, earlier under an
+	// auto_review reviewer), and an escalation approved there runs outside the sandbox.
 	argv := []string{"exec", "--skip-git-repo-check", "--sandbox", sandbox, "-c", "approval_policy=never"}
 	if req.Model != "" {
 		argv = append(argv, "-m", req.Model)
