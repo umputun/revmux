@@ -360,6 +360,13 @@ Codex is a peer executor, not a special case in the pipeline — but the executo
   agent to write. `danger-full-access` exists for a container that is the isolation boundary: codex's
   bubblewrap sandbox needs user namespaces, and without them every command fails before it runs while the
   agent still returns schema-valid empty findings.
+- **`-c approval_policy=never` always travels with `--sandbox`.** `codex exec` honors the approval policy in
+  `~/.codex/config.toml` whenever `approvals_reviewer` resolves to `auto_review` (already in 0.145), and
+  for every config since 0.174 ([openai/codex#63515](https://github.com/openai/codex/pull/63515)), so
+  `on-request` with a model reviewer can approve an escalation that runs outside the sandbox and writes
+  into the tree under review. With `never` an escalation request fails instead.
+  It does not cover a command matching an explicit allow rule in the user's codex exec policy
+  (`~/.codex/rules/*.rules`, which "don't ask again" approvals write): that still runs unsandboxed.
 - Always start `codex exec` with `--skip-git-repo-check`: exec otherwise refuses to start outside a Git
   repository, and revmux has no VCS dependency.
   The check ignores project trust, as verified in Codex 0.146.0's

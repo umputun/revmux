@@ -112,7 +112,8 @@ func (c *Codex) args(req Request) []string {
 	if sandbox == "" {
 		sandbox = "read-only"
 	}
-	argv := []string{"exec", "--skip-git-repo-check", "--sandbox", sandbox}
+	// a configured approval reviewer can let commands run outside the selected sandbox.
+	argv := []string{"exec", "--skip-git-repo-check", "--sandbox", sandbox, "-c", "approval_policy=never"}
 	if req.Model != "" {
 		argv = append(argv, "-m", req.Model)
 	}
