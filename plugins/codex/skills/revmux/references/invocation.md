@@ -442,6 +442,21 @@ revmux --task pr-123 \
 
 This is worth doing unprompted for any review of code from an untrusted author.
 
+**The opencode project-config opt-in does not stay behind with the tree.** `enable-opencode-project-config`
+is read from the launch directory's `.revmux/config` and the user config, never from `--workdir`, and the
+flag can only turn it on. So before any review of code someone else wrote — a fetched pull request
+included — run this from the directory the launch will use, with the same `--config-dir` and
+`--tasks-dir`:
+
+```bash
+revmux --profile <profile> config | jq -c '{knob: (.knobs[] | select(.name == "enable-opencode-project-config") | {value, source}), opencode: [.profiles[] | select(.name == "<profile>") | (.roster[], .stages[]) | select(.executor == "opencode") | .name]}'
+```
+
+When `knob.value` is `true` and `opencode` is not empty, stop before the launch: those agents would load
+the reviewed repository's `opencode.json` and `.opencode/`, start its MCP servers and run its plugins.
+Ask the user, naming the layer in `knob.source`. The way out is `enable-opencode-project-config = false`
+in a layer above it, or a profile with no opencode agent.
+
 ## A branch that edits its own review rules
 
 The project layer is the process working directory's `.revmux/`, so a branch that edits its
@@ -734,7 +749,16 @@ authenticated:
   attempt and a model with no variants refuses any; an effort on a bare `opencode`, written or
   inherited, is not applied. So drop the effort from a mixed profile's `model:` and put it on the
   agents and stages that need it. A colon in that id (`ollama/qwen3:8b`, an OpenRouter `:free`) stays
-  part of the model unless an effort word follows it
+  part of the model unless an effort word follows it. opencode's own `#variant` syntax names the
+  reasoning level, `opencode/openai/gpt-6-astra#xhigh`, and is passed through as written. Levels are
+  per model and some are not effort words — OpenRouter's `deepseek/deepseek-v4-flash` offers `none`,
+  `high` and `xhigh` — so `#none` has no `:` spelling. Such a model takes no inherited effort, and
+  `#xhigh:high` is a load error.
+  An opencode-only review is `claude-only`'s roster under one opencode `model:` in a local profile.
+  The reviewed repository's own opencode config stays off unless `enable-opencode-project-config`
+  resolves to true, from the flag or from either config file; offer it only for a repository the user
+  trusts. The flag can only turn it on, so leaving it out does not undo a config value: the opencode
+  check in "`.revmux/` in a repository is executable trust" runs before any review of someone else's code
 
 `ANTHROPIC_API_KEY` is stripped from the child environment by default so `claude` uses interactive
 subscription auth; `--preserve-anthropic-api-key` passes it through for key-based auth. It is stripped
@@ -778,6 +802,7 @@ These also read from the config file, under the same name as the flag:
 | `--tasks-dir=<dir>` | `tasks-dir` | `./.revmux/tasks` | root directory holding task directories |
 | `--auto-exit=<d>` | `auto-exit` | `0s` | close the TUI this long after the report arrives; `0` waits for the reader to quit with `q` or `ctrl+c` |
 | `--codex-sandbox=<mode>` | `codex-sandbox` | `read-only` | sandbox codex agents run their commands under: `read-only`, `workspace-write` or `danger-full-access`. `danger-full-access` is for a container that is itself the isolation boundary, where codex's own bubblewrap sandbox cannot start |
+| `--enable-opencode-project-config` | `enable-opencode-project-config` | `false` | let opencode agents load the reviewed repository's own opencode config, plugins and MCP servers; for a repository the user trusts. The flag can only turn it on, and an empty config value is refused |
 | `--profile=<name>` | `profile` | `comprehensive` | profile naming the roster to run |
 
 `--task` and `--run` are not config keys: a config file naming the round to write would make the same

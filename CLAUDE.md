@@ -54,7 +54,7 @@ If a note would be equally true of any Go project, it does not belong here.
   helper, so the totals stay equal while the `&&` binds to the pid write alone.
   Totals agreeing does not pair them per backend, and nothing there says whether the generated command
   runs.
-  Either shape is valid shell and is copied into both trees, so neither `shellcheck` nor
+  Either shape is valid shell and is copied into all three trees, so neither `shellcheck` nor
   `make check-plugins` can see it — which is how the iTerm2 path once waited out its whole grace
   period for a pid nothing wrote, and threw away a finished review's report.
   `agentdeck-window.sh` is a tenth sentinel backend and is deliberately excluded: it is sourced rather
@@ -99,24 +99,25 @@ produces a binary named `revmux`, since Go names it after the last path element.
 - `app/ui/` — bubbletea TUI, single `Model` with state grouped into sub-structs, files split by concern
 - `app/*/mocks/` — moq-generated, never edited by hand
 
-`.claude-plugin/` and `plugins/codex/` ship the **caller** as a skill, one tree per harness.
+`.claude-plugin/`, `plugins/codex/` and `.opencode/skills/revmux/` ship the **caller** as a skill, one tree per harness.
 `.claude-plugin/marketplace.json` publishes the Claude Code package; `.agents/plugins/marketplace.json`
 publishes the Codex package from `plugins/codex/`, whose `.codex-plugin/plugin.json` declares its skill tree.
 They contain no Go and are not built; they are documentation plus four shell scripts and `analyze-corpus.py`.
-The two trees carry duplicate copies of `references/` and `scripts/` on purpose — a plugin has to be
+The three trees carry duplicate copies of `references/` and `scripts/` on purpose — a skill has to be
 self-contained once installed, so a shared directory is not available to them.
-**A change to one must be made to the other**, and every intended divergence is in `SKILL.md` and is a
+**A change to one must be made to the other two**, and every intended divergence is in `SKILL.md` and is a
 capability one harness has and the other does not: script-path resolution, how a question is asked, how
 the subagent is spawned, and how the launch and the progress feed are waited on.
-Both measure the scope and its shortstat themselves and hand the diff reading, the task match and the
+All three measure the scope and its shortstat themselves and hand the diff reading, the task match and the
 context writing to one subagent, so a dozen tool calls the user has no use for stay out of the session
-that reports the review — Claude Code through the Agent tool, codex through its collaboration tool.
+that reports the review — Claude Code through the Agent tool, Codex through its collaboration tool,
+and OpenCode through its `subagent` tool.
 The codex text names the tools it asks and waits with (`request_user_input`, `write_stdin`) and says to use
 the collaboration tool without overriding its model or effort. It hardcodes no spawn function: which
 backend is live there is chosen by model metadata rather than by the `multi_agent_v2` feature flag, so a
 hardcoded `collaboration.spawn_agent` would be wrong for half the models.
 Anything **not** rooted in such a capability is drift rather than divergence, and the review procedure —
-what gates, which profile a re-review picks, how a finding is presented — is the same text in both.
+what gates, which profile a re-review picks, how a finding is presented — is the same text in all three.
 
 `site/` is `revmux.com`: three hand-written HTML pages, one stylesheet, self-hosted fonts and images, and no
 build step. See the Website section below.
@@ -351,6 +352,8 @@ and handed to both renderers, so the TUI and `--no-tui` never color the same age
 **One `model:` string is the whole runner selection, and a profile's covers the whole review.**
 `<binary>[/<model>][:<effort>]` — `claude`, `claude/opus:high`, `codex/gpt-6.2-sol`. There is no `executor:`
 key and no `effort:` key in any prompt file.
+opencode alone also takes its own `opencode/provider/model#variant`, kept in the model verbatim, which
+inherits no effort; `.claude/rules/prompts.md` has why.
 The three are one field because they are not independent: a model belongs to a binary, so separate keys let
 a file state a pairing that cannot run, and every layer that inherited one without the other recreated it —
 which is exactly how the `--lenses` override came to build a claude agent asked for `gpt-5.6-sol`.
@@ -506,12 +509,12 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   stale silently — the stdout carve-out above, the same list in `.claude/rules/config.md`, the
   "all five print JSON" sentence plus the table in README, the subcommand table in `site/reference.html`,
   the per-command sections and their sidebar entries in `site/docs.html`, the project-structure list in this
-  file, and the subcommand sections in **both** skill trees.
+  file, and the subcommand sections in **all three** skill trees.
 - A new lens file needs an entry in at least one shipped profile, or nothing will ever run it.
   Then the lens table in `site/docs.html`, the two split by what they read in `site/reference.html`, the
   lens names the landing page's profiles section spells out in prose, the layout block in
   `.claude/rules/prompts.md`, the lens table in
-  `references/invocation.md` in **both** skill trees, and three literal inventories in the tests: the name
+  `references/invocation.md` in **all three** skill trees, and three literal inventories in the tests: the name
   set in `prompt_test.go`, and in `defaults_test.go` both the count and the message enumerating every
   shipped lens by name.
   There are thirteen — eight reading a change, five reading a filed item — and nothing derives that number,
@@ -532,7 +535,7 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   adding a profile draws attention to it, and `SKILL.md` points an executing agent at
   `references/invocation.md` as the authority on profiles — so a stale count there has the skill
   contradicting the binary.
-  The `diff -r` rule below does not cover it: that governs mirroring an edit between the two trees,
+  The `diff -r` rule below does not cover it: that governs mirroring an edit between the three trees,
   which is a different question from finding the file in the first place.
   Then the counts in this section, which name the set literally and go stale silently — the
   three bullets below and the `model:` grammar bullet above.
@@ -587,10 +590,10 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   snapshot is named once and read back by that name.
   No layout name is spelled anywhere else. What does not follow them
   is everything that *describes* the shape: `task.Paths` and its JSON field names, the round tree in README,
-  the two in this file, the round and archive trees on all three site pages, and both skill trees.
-  **Seven files draw an actual tree diagram**, and that is the set a new artifact has to appear in:
+  the two in this file, the round and archive trees on all three site pages, and all three skill trees.
+  **Eight files draw an actual tree diagram**, and that is the set a new artifact has to appear in:
   this file, `README.md`, `site/index.html`, `site/docs.html`, `site/reference.html`, and
-  `references/output.md` in **each** skill tree. That last pair is the one this bullet used to miss — it
+  `references/output.md` in **each** skill tree. That last set is the one this bullet used to miss — it
   points at `task-dir.md`, which describes `input/` and draws no archive tree at all, so an artifact added
   to the round is invisible to the two files a caller actually reads it out of.
 - A new `task.md` front-matter key needs: the `Meta` field with both a `yaml` and a `json` tag, and the
@@ -606,16 +609,16 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   is a second place inside a file the write step already put on the list.
   Then `scripts/task-state.sh`, in both its usage header and the hardcoded
   `for key in description url branch base meta_error rounds_error` loop.
-  The last four are in **both** skill trees.
+  The last four are in **all three** skill trees.
 - Anything the shipped skill documents — a flag, a profile, the JSON shape, an exit code, the task
-  directory layout — needs the same edit in **both** skill trees, since they hold duplicate copies of
-  `references/` and `scripts/`. A `diff -r` of the two `references/` and `scripts/` directories must
+  directory layout — needs the same edit in **all three** skill trees, since they hold duplicate copies of
+  `references/` and `scripts/`. Pairwise `diff -r` of the three `references/` and `scripts/` directories must
   come back empty; only `SKILL.md` differs.
   A **new** reference file additionally needs the `references/` line in `plugins/codex/README.md`, which
   enumerates them by name and goes stale silently — the `SKILL.md` pointer to it is what an agent
   follows, so nothing fails when that listing drops one.
   **`SKILL.md` is the entry file and stays short.** `validate-codex-marketplace.py` refuses a body over
-  23500 bytes in either tree, inclusive, which leaves 500 bytes below the 24000 agy loads.
+  23500 bytes in each tree, inclusive, which leaves 500 bytes below the 24000 agy loads.
   Claude Code's re-attachment after a compaction is a separate limit, 5000 tokens, and nothing checks it
   but a live run.
   Text an agent needs at one step goes in a reference `SKILL.md` links at the point of use.
@@ -634,18 +637,18 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   It states revmux's flags, profiles, JSON field names, exit codes and archive layout as fact, and an
   agent executes what it says without checking. A skill describing a flag that no longer behaves that way
   is worse than one that omits it: the caller acts on it confidently and has to recover afterwards.
-  Treat `.claude-plugin/skills/` and `plugins/codex/` as consumers of `app/revmux/config.go`, `app/finding/`
-  and `app/archive/` the way `README.md` and `site/` are.
+  Treat `.claude-plugin/skills/`, `plugins/codex/` and `.opencode/skills/revmux/` as consumers of
+  `app/revmux/config.go`, `app/finding/` and `app/archive/` the way `README.md` and `site/` are.
 - **The plugin version is maintainer work, never a contributor's.**
   It is stated three times — `version:` in `.claude-plugin/plugin.json`, in the `plugins` entry of
   `.claude-plugin/marketplace.json`, and in `plugins/codex/.codex-plugin/plugin.json` — and all three must
   match, which `make check-plugins` asserts.
   Bump it after merging a contributor's PR rather than asking him to.
-- **How revmux is installed is stated in twelve places across eleven files**, and every one of them leads
+- **How revmux is installed is stated in fifteen places across fourteen files**, and every one of them leads
   with Homebrew, since that is the path a reader should take.
   The README's install section; `site/index.html` twice, in the hero copy line and in the install section;
   `site/docs.html`'s install section; `site/llms.txt`; `references/invocation.md`'s "Installing revmux" block, `preflight.sh`'s
-  missing-binary hint and `launch-revmux.sh`'s, each in **both** skill trees; and the requirements list in
+  missing-binary hint and `launch-revmux.sh`'s, each in **all three** skill trees; and the requirements list in
   `plugins/codex/README.md`.
   The two scripts print theirs at the moment a user is blocked, so a stale command there is read as the
   answer rather than as documentation.

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -112,6 +113,40 @@ func TestClaude_Run_scrubsChildEnv(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, res.Raw, "ANTHROPIC_API_KEY=secret-key")
 		assert.NotContains(t, res.Raw, "CLAUDECODE=", "never passed through")
+	})
+}
+
+// exec rewrites PWD to match Dir only when Env is nil, and proc always sets Env
+func TestProc_Run_pwdFollowsWorkDir(t *testing.T) {
+	t.Setenv("PWD", "/revmux/started/here")
+
+	t.Run("names the directory the child runs in", func(t *testing.T) {
+		dir := t.TempDir()
+		c := executor.NewClaude(fakeRunner("env", "-"), executor.Opts{WorkDir: dir})
+		res, err := c.Run(context.Background(), executor.Request{Prompt: "x"}, discardSink())
+		require.NoError(t, err)
+		assert.Contains(t, strings.Split(res.Raw, "\n"), "PWD="+dir)
+		assert.NotContains(t, res.Raw, "PWD=/revmux/started/here", "the stale value is replaced, not duplicated")
+	})
+
+	t.Run("absolute when WorkDir is relative", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(root, "sub"), 0o750))
+		t.Chdir(root)
+		t.Setenv("PWD", "/revmux/started/here") // Chdir rewrote it
+		c := executor.NewClaude(fakeRunner("env", "-"), executor.Opts{WorkDir: "sub"})
+		res, err := c.Run(context.Background(), executor.Request{Prompt: "x"}, discardSink())
+		require.NoError(t, err)
+		want, err := filepath.Abs("sub")
+		require.NoError(t, err)
+		assert.Contains(t, strings.Split(res.Raw, "\n"), "PWD="+want, "a relative PWD would resolve again inside Dir")
+	})
+
+	t.Run("inherited when the child runs where revmux does", func(t *testing.T) {
+		c := executor.NewClaude(fakeRunner("env", "-"), executor.Opts{})
+		res, err := c.Run(context.Background(), executor.Request{Prompt: "x"}, discardSink())
+		require.NoError(t, err)
+		assert.Contains(t, strings.Split(res.Raw, "\n"), "PWD=/revmux/started/here")
 	})
 }
 

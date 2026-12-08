@@ -109,6 +109,10 @@ Two things follow from that, and together they are the whole reason for the rule
 `scripts/launch-revmux.sh` keeps the launcher's own working directory, so the overlay form takes
 `--workdir` the same way and both properties hold there too.
 
+Both forms run the opencode check in `invocation.md`, "`.revmux/` in a repository is executable trust",
+before the launch: the opencode project-config opt-in is a setting of the session's own checkout and the
+user config, so unlike `.revmux/` it does follow the review to the PR.
+
 ## 4. Write the round's context
 
 **The round is prepared by SKILL.md Step 2: read `references/round.md`, and hand its whole brief to one

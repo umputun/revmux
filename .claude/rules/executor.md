@@ -104,7 +104,8 @@ claude --print --output-format stream-json --verbose
   **`env` is the exception, and which way it falls depends on how revmux was launched.** The flag drops
   the user layer's `env` *block*, but a variable already in revmux's own process environment is
   inherited: `proc.childEnv` passes everything through but `CLAUDECODE` and, unless
-  `--preserve-anthropic-api-key` is set, `ANTHROPIC_API_KEY`; `--setting-sources` selects settings
+  `--preserve-anthropic-api-key` is set, `ANTHROPIC_API_KEY`, and `proc.start` points `PWD` at the
+  child's `Dir`, which `exec` does by itself only when `Env` is nil; `--setting-sources` selects settings
   layers rather than the environment. So a model alias remap like
   `ANTHROPIC_DEFAULT_SONNET_MODEL` still reaches the child on the **headless** path, where a Claude Code
   session has already promoted its own settings `env` into the environment revmux inherits — measured on
@@ -468,7 +469,7 @@ name, and `preflight.sh` refuses a 1.x it finds on `PATH`. opencode is a peer ex
   `OPENCODE_CONFIG_PROJECT_DISABLE=1 OPENCODE_DISABLE_PROJECT_CONFIG=1 opencode models --standalone`,
   run from the trusted launch directory and never inside a PR checkout: `models` loads the project config
   of the directory it runs in like `run` does.
-- **Both project switches are always `1`, and this is the security boundary.** opencode reads
+- **Both project switches are `1` unless the operator opts out, and this is the security boundary.** opencode reads
   `OPENCODE_CONFIG_PROJECT_DISABLE` first and falls back to `OPENCODE_DISABLE_PROJECT_CONFIG`, so an
   inherited `0` in the first would turn the project config back on; the appended values win, since exec
   keeps the last of a duplicated key. Without them a repository's `opencode.json`,
@@ -478,6 +479,22 @@ name, and `preflight.sh` refuses a 1.x it finds on `PATH`. opencode is a peer ex
   inline rules. With them, `opencode debug config --standalone` lists only the user's global config and
   the inline one, and a hostile repo's marker-writing MCP server and plugin wrote nothing. The price is
   that a root `AGENTS.md` is not loaded; one in a subdirectory still is, once a file beside it is read.
+- **`--enable-opencode-project-config` is the opt-out**, an INI-backed bool knob, off by default.
+  On, both switches are appended as `0` rather than omitted, so an exported `1` cannot keep the config off
+  while the flag says it is on.
+  Measured on 2.4.6 with `opencode debug config --standalone`: the first switch decides whenever it is
+  set, `0` and empty both loading the project config, and the fallback is read only when the first is
+  unset.
+  The inline permissions still travel, but everything the bullet above keeps out comes back, an agent
+  rule in the repository's config included, which is applied after the inline rules and can reopen edit
+  and write. That is why it is a knob the operator sets for a repository he trusts and not a default, and
+  why every opencode run under it says so as `EventInfo`.
+  The setting is read from the launch directory and the user config, never from `--workdir`, and the flag
+  can only turn it on, so a trusted repository's `true` would reach someone else's code reviewed from it.
+  The skill runs `revmux config` before any such review and stops when opencode agents would run with it.
+- **opencode takes its project directory from the process directory, not from `PWD`.** Measured on 2.4.6:
+  `run` and `debug config`, started in one directory with `PWD` naming another, both used the real one.
+  `proc.start` points `PWD` at `Dir` anyway, so no child is handed a variable naming a directory it is not in.
 - **An inherited relative `OPENCODE_CONFIG` or `OPENCODE_CONFIG_DIR` is anchored to the directory revmux
   started in.** Both load with the project config off, and left relative they resolve in the child's
   working directory, which under `--workdir` is the reviewed checkout. A value that cannot be anchored is
@@ -518,7 +535,10 @@ name, and `preflight.sh` refuses a 1.x it finds on `PATH`. opencode is a peer ex
   does, so an opencode entry under a profile whose effort its model lacks fails every attempt and
   degrades — drop the effort from the profile's `model:` and put it on the agents and stages that need
   it. An effort on a bare `opencode`, written or inherited, has no model to ride on: it is not applied,
-  and is reported as `EventInfo` rather than dropped silently. Whether the variant changes the request is
+  and is reported as `EventInfo` rather than dropped silently. A model that names its own `#variant`,
+  opencode's native spelling, keeps it: `Runner.or` gives it no inherited effort, and `args` appends none
+  even if a `Request` carries one, reporting that as `EventInfo`, since `model#high#high` fails every
+  attempt. Whether the variant changes the request is
   not visible in the debug log; reasoning tokens on one prompt ran 157/0 with none, 184/178 at `#high`
   and 221/209 at `#xhigh`, which is suggestive and no more.
 - `--format json` writes one event per line: `step_start`, `reasoning`, `text`, `tool_use`, `step_finish`,

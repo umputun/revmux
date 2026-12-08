@@ -84,6 +84,28 @@ error, not a typo that silently becomes part of a model nobody checks.
 opencode is the one exception: its own model ids carry colons (`ollama/qwen3:8b`, OpenRouter's `:free`),
 so under `opencode/` a suffix that is no effort word stays part of the model, and a typo there fails at
 launch rather than at load.
+opencode also takes its own `#variant` syntax for the reasoning level, `opencode/openai/gpt-6-astra#xhigh`,
+the spelling `opencode run --model` takes, and it stays in `Model` verbatim rather than moving into `Effort`.
+The levels are per model, from opencode's model catalogue, and some are not effort words: OpenRouter's
+`deepseek/deepseek-v4-flash` offers `none`, `high` and `xhigh`.
+Moving the variant into `Effort` would either refuse such a level or let it carry across binaries to a
+claude agent that cannot take it.
+`checkVariant` refuses a variant with no `provider/model` before it, an empty variant, a second `#`, and a
+`#variant` beside a `:effort` in one string, which would reach opencode as two variants on one model.
+`Runner.or` gives a model carrying its own `#variant` no inherited effort, from any binary, since the
+variant already says how hard it thinks.
+An effort written on an entry that inherits such a model replaces the variant, as the more specific layer.
+**Written, not merely present**: a stage resolves through two merges, the first's result feeding the
+second, so `Runner.inheritedEffort` records an effort the first merge carried over from another binary.
+Without it a bare `opencode` override over a `claude/opus:low` stage file would carry `low` into the second
+merge as if the override had written it, strip the profile's `#xhigh`, and send opencode a level the model
+may refuse.
+An inherited effort is dropped once the model turns out to carry a variant.
+An effort taken from a same-binary fallback keeps the provenance it had there: a bare `opencode`
+override over an `opencode:high` stage file passes `high` on as written, so it still replaces the
+profile's variant exactly as it would without the override.
+The executor still guards against the pairing and says so as `EventInfo`, since `Runner.or` is not the
+only way a `Request` can be built.
 
 ### Agent color
 

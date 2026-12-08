@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,6 +72,8 @@ type options struct {
 	AutoExit      time.Duration `long:"auto-exit" ini-name:"auto-exit" default:"0s" description:"close the terminal UI this long after the report arrives; 0 never closes it"`
 	Profile       string        `long:"profile" ini-name:"profile" default:"comprehensive" description:"profile naming the roster to run"`
 	CodexSandbox  string        `long:"codex-sandbox" ini-name:"codex-sandbox" choice:"read-only" choice:"workspace-write" choice:"danger-full-access" default:"read-only" description:"sandbox codex agents run their commands under"`
+	// a bool carries no default tag, since go-flags refuses one; its zero value is the default, off
+	OpencodeProjectConfig bool `long:"enable-opencode-project-config" ini-name:"enable-opencode-project-config" description:"let opencode agents load the reviewed repository's own opencode config, plugins and MCP servers"`
 
 	ConfigDir    string `long:"config-dir" no-ini:"true" description:"directory holding the config file and the prompt tree"`
 	Init         bool   `long:"init" no-ini:"true" description:"materialize the resolved prompt tree and a config template into ./.revmux/"`
@@ -167,12 +170,16 @@ func parseArgs(args []string) (options, error) {
 // Both INI layers parse as defaults: without that, go-flags calls Set and every value in the file
 // overwrites the command line, inverting the precedence silently.
 func loadIni(p *flags.Parser, file, layer string, origins map[string]string) error {
-	keys, err := iniKeys(file)
+	data, err := readConfig(file)
 	if err != nil {
 		return err
 	}
+	keys := iniKeysFrom(data)
 	if len(keys) == 0 {
 		return nil
+	}
+	if err := checkIniBools(data); err != nil {
+		return fmt.Errorf("%s: %w", file, err)
 	}
 
 	ini := flags.NewIniParser(p)
@@ -194,6 +201,15 @@ func loadIni(p *flags.Parser, file, layer string, origins map[string]string) err
 // project layer from the user layer: both route through setDefault and leave the same flags behind.
 // A missing file has no keys and is not an error.
 func iniKeys(file string) ([]string, error) {
+	data, err := readConfig(file)
+	if err != nil {
+		return nil, err
+	}
+	return iniKeysFrom(data), nil
+}
+
+// readConfig reads one config file, a missing one reading as empty.
+func readConfig(file string) ([]byte, error) {
 	data, err := os.ReadFile(file) //nolint:gosec // the path is the operator's own config location
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -201,7 +217,7 @@ func iniKeys(file string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", file, err)
 	}
-	return iniKeysFrom(data), nil
+	return data, nil
 }
 
 // iniKeysFrom is the parse alone, over bytes the caller has already read. `revmux init` reads its config
@@ -219,6 +235,47 @@ func iniKeysFrom(data []byte) []string {
 		}
 	}
 	return keys
+}
+
+// checkIniBools refuses an empty value on a bool knob, over bytes the caller has already read. go-flags
+// hands an empty INI value to a bool as no argument at all, which turns it on, so `key =` or `key = ""`
+// would enable a setting while reading as one left blank; for enable-opencode-project-config that is the
+// reviewed repository's plugins running. Keys and values are matched as go-flags matches them: the
+// ini-name in any case or the exact field name, and the value trimmed, then unquoted when it opens with a
+// double quote.
+func checkIniBools(data []byte) error {
+	bools := map[string]string{}
+	for f := range reflect.TypeFor[options]().Fields() {
+		if f.Type.Kind() != reflect.Bool || f.Tag.Get("ini-name") == "" {
+			continue
+		}
+		bools[strings.ToLower(f.Tag.Get("ini-name"))] = f.Tag.Get("ini-name")
+		bools[f.Name] = f.Tag.Get("ini-name")
+	}
+	for line := range strings.Lines(string(data)) {
+		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		name, isBool := bools[strings.ToLower(k)]
+		if !isBool {
+			name, isBool = bools[k]
+		}
+		if !isBool {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if strings.HasPrefix(v, `"`) {
+			if uq, err := strconv.Unquote(v); err == nil {
+				v = uq
+			}
+		}
+		if v == "" {
+			return fmt.Errorf("%s needs true or false, an empty value would turn it on", name)
+		}
+	}
+	return nil
 }
 
 // knobNames lists the INI-backed settings, in struct order. The config key is the long flag name, so a
@@ -312,12 +369,13 @@ func (o options) promptOpts() prompt.LoadOpts {
 // review is the one its process actually runs in.
 func (o options) executorOpts(rc reviewContext, clk executor.Clock) executor.Opts {
 	return executor.Opts{
-		IdleTimeout:    o.IdleTimeout,
-		HardTimeout:    o.HardTimeout,
-		CodexSandbox:   o.CodexSandbox,
-		WorkDir:        rc.WorkDir,
-		PreserveAPIKey: o.PreserveAPIKey,
-		Clock:          clk,
+		IdleTimeout:           o.IdleTimeout,
+		HardTimeout:           o.HardTimeout,
+		CodexSandbox:          o.CodexSandbox,
+		OpencodeProjectConfig: o.OpencodeProjectConfig,
+		WorkDir:               rc.WorkDir,
+		PreserveAPIKey:        o.PreserveAPIKey,
+		Clock:                 clk,
 	}
 }
 

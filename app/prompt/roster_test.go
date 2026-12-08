@@ -184,6 +184,49 @@ stages:
 		assert.Equal(t, "low", st.Effort, "effort still comes from the stage file, which named one first")
 	})
 
+	// the effort the first merge carries from the claude stage file is not one the override wrote, so it
+	// must not strip the variant from the opencode model the second merge hands it, or opencode is sent a
+	// level this model refuses and verify degrades
+	t.Run("an effort carried from another binary keeps an opencode model's own variant", func(t *testing.T) {
+		project := writeTree(t, t.TempDir(), map[string]string{
+			"prompts/verify.md": "---\ndescription: d\nmodel: claude/opus:low\n---\nbody",
+			"prompts/profiles/custom.md": "---\nmodel: opencode/openrouter/deepseek/deepseek-v4-flash#xhigh\n" +
+				"agents:\n  - {name: a, lenses: [bugs]}\nstages:\n  verify: opencode\n---\nbody",
+		})
+		set, err := Load(LoadOpts{ProjectDir: project})
+		require.NoError(t, err)
+		p, err := set.Profile("custom")
+		require.NoError(t, err)
+
+		st, err := p.Stage(set, "verify")
+		require.NoError(t, err)
+		assert.Equal(t, "opencode", st.Executor)
+		assert.Equal(t, "openrouter/deepseek/deepseek-v4-flash#xhigh", st.Model)
+		assert.Empty(t, st.Effort)
+	})
+
+	// the stage file's effort is written for opencode, so an override that only repeats the binary must not
+	// turn it into an inherited one and hand the profile's variant the stage
+	t.Run("a bare same-binary override keeps the stage file's own opencode effort", func(t *testing.T) {
+		project := writeTree(t, t.TempDir(), map[string]string{
+			"prompts/verify.md": "---\ndescription: d\nmodel: opencode:high\n---\nbody",
+			"prompts/profiles/custom.md": "---\nmodel: opencode/openrouter/deepseek/deepseek-v4-flash#xhigh\n" +
+				"agents:\n  - {name: a, lenses: [bugs]}\nstages:\n  verify: opencode\n---\nbody",
+			"prompts/profiles/plain.md": "---\nmodel: opencode/openrouter/deepseek/deepseek-v4-flash#xhigh\n" +
+				"agents:\n  - {name: a, lenses: [bugs]}\n---\nbody",
+		})
+		set, err := Load(LoadOpts{ProjectDir: project})
+		require.NoError(t, err)
+		for _, name := range []string{"custom", "plain"} {
+			p, err := set.Profile(name)
+			require.NoError(t, err)
+			st, err := p.Stage(set, "verify")
+			require.NoError(t, err)
+			assert.Equal(t, "openrouter/deepseek/deepseek-v4-flash", st.Model, name)
+			assert.Equal(t, "high", st.Effort, "%s: the override must not change the level the stage file wrote", name)
+		}
+	})
+
 	// the order is override, then the stage file's own model, then the profile's — resolving the
 	// override straight against the profile skips the middle one
 	t.Run("a partial override falls back to the stage file before the profile", func(t *testing.T) {

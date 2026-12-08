@@ -113,6 +113,42 @@ func TestOpencode_Run_effortWithoutModel(t *testing.T) {
 		"an effort that cannot reach the model is said, not dropped silently")
 }
 
+// a model naming its own #variant keeps it, since a second one on the same model fails the run
+func TestOpencode_Run_nativeVariant(t *testing.T) {
+	runner := fakeRunner("emit", writeFixture(t, opencodeCapture(t)))
+	sink, events := collectSink()
+	_, err := executor.NewOpencode(runner, executor.Opts{}).Run(context.Background(),
+		executor.Request{Prompt: "x", Model: "openai/gpt-6-astra#xhigh", Effort: "high"}, sink)
+	require.NoError(t, err)
+	args := runner.CommandCalls()[0].Args
+	assert.Equal(t, []string{"--model", "openai/gpt-6-astra#xhigh"}, args[len(args)-2:])
+	assert.Equal(t, []string{"effort high not applied: the model names its own #variant"},
+		eventsOf(events(), executor.EventInfo))
+}
+
+func TestOpencode_Run_projectConfigEnabled(t *testing.T) {
+	// an inherited 1 in either switch must not keep the config off while the operator turned it on
+	t.Setenv("OPENCODE_CONFIG_PROJECT_DISABLE", "1")
+	t.Setenv("OPENCODE_DISABLE_PROJECT_CONFIG", "1")
+	sink, events := collectSink()
+	res, err := executor.NewOpencode(fakeRunner("env", "-"), executor.Opts{OpencodeProjectConfig: true}).
+		Run(context.Background(), executor.Request{Prompt: "x"}, sink)
+	require.NoError(t, err)
+
+	env := map[string]string{}
+	for line := range strings.SplitSeq(res.Raw, "\n") {
+		if k, v, ok := strings.Cut(line, "="); ok {
+			env[k] = v
+		}
+	}
+	assert.Equal(t, "0", env["OPENCODE_CONFIG_PROJECT_DISABLE"])
+	assert.Equal(t, "0", env["OPENCODE_DISABLE_PROJECT_CONFIG"])
+	assert.NotEmpty(t, env["OPENCODE_CONFIG_CONTENT"], "the closed tool set still travels with the run")
+	assert.Contains(t, eventsOf(events(), executor.EventInfo),
+		"project config enabled: the reviewed repository's opencode config, plugins and MCP servers load",
+		"a run outside the boundary says so")
+}
+
 func TestOpencode_Run_env(t *testing.T) {
 	t.Setenv("CLAUDECODE", "1")
 	// an inherited 0 in either switch must not turn the reviewed repo's config back on: opencode reads the

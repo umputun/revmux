@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -131,6 +132,68 @@ func TestParseArgs_precedenceAcrossFourLayers(t *testing.T) {
 	assert.Equal(t, 20*time.Minute, o.HardTimeout, "a key no layer sets keeps its built-in default")
 }
 
+// a config layer above the one that turned a bool knob on can turn it off again; the command line can only
+// turn it on, which is why the skill checks the resolved value before reviewing code it does not trust
+func TestParseArgs_boolKnobLayers(t *testing.T) {
+	tests := []struct {
+		name, user, project string
+		args                []string
+		want                bool
+		origin              string
+	}{
+		{name: "unset is off", want: false, origin: originDefault},
+		{name: "user turns it on", user: "true", want: true, origin: originUser},
+		{name: "project false beats user true", user: "true", project: "false", want: false, origin: originProject},
+		{name: "project true beats user false", user: "false", project: "true", want: true, origin: originProject},
+		{name: "the flag turns it on", args: []string{"--enable-opencode-project-config"}, want: true, origin: originFlag},
+		{name: "the flag beats a project false", project: "false",
+			args: []string{"--enable-opencode-project-config"}, want: true, origin: originFlag},
+		{name: "omitting the flag leaves a config true in force", user: "true", want: true, origin: originUser},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := isolate(t)
+			user := filepath.Join(dir, "user")
+			if tt.user != "" {
+				writeConfig(t, user, "enable-opencode-project-config = "+tt.user+"\n")
+			}
+			if tt.project != "" {
+				writeConfig(t, filepath.Join(dir, projectDirName), "enable-opencode-project-config = "+tt.project+"\n")
+			}
+			o, err := parseArgs(append([]string{"--task", "pr-1", "--config-dir", user}, tt.args...))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, o.OpencodeProjectConfig)
+			assert.Equal(t, tt.origin, o.knobOrigins["enable-opencode-project-config"])
+		})
+	}
+}
+
+// go-flags turns an empty INI value on a bool into true, so a blank line must not read as "left unset",
+// under any key spelling go-flags resolves to the option
+func TestParseArgs_boolKnobRefusesAnEmptyValue(t *testing.T) {
+	for _, key := range []string{"enable-opencode-project-config", "Enable-OpenCode-Project-Config", "OpencodeProjectConfig"} {
+		for _, value := range []string{"", "   ", `""`} {
+			t.Run(key+" = "+strconv.Quote(value), func(t *testing.T) {
+				dir := isolate(t)
+				writeConfig(t, filepath.Join(dir, projectDirName), key+" = "+value+"\n")
+				_, err := parseArgs([]string{"--task", "pr-1"})
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "enable-opencode-project-config needs true or false")
+			})
+		}
+	}
+}
+
+// a bool flag takes no value, so a caller cannot write `=false` and believe the setting is off
+func TestParseArgs_boolFlagRefusesAValue(t *testing.T) {
+	isolate(t)
+	for _, arg := range []string{"--enable-opencode-project-config=false", "--enable-opencode-project-config="} {
+		_, err := parseArgs([]string{"--task", "pr-1", arg})
+		require.Error(t, err, arg)
+		assert.Contains(t, err.Error(), "cannot have an argument", arg)
+	}
+}
+
 func TestParseArgs_knobOriginsNameTheWinningLayer(t *testing.T) {
 	dir := isolate(t)
 	user := filepath.Join(dir, "user")
@@ -151,6 +214,8 @@ func TestParseArgs_knobOriginsNameTheWinningLayer(t *testing.T) {
 		"auto-exit":       originDefault,
 		"verify-group-by": originDefault,
 		"codex-sandbox":   originDefault,
+
+		"enable-opencode-project-config": originDefault,
 	}
 	assert.Equal(t, want, o.knobOrigins)
 	assert.Len(t, o.knobOrigins, len(knobNames()), "every knob reports an origin")
@@ -288,7 +353,12 @@ func TestDefaultConfig_holdsEveryKnobCommentedOut(t *testing.T) {
 	}
 
 	for _, name := range knobNames() {
-		want := "# " + name + " = " + fields[name].Tag.Get("default")
+		def := fields[name].Tag.Get("default")
+		if fields[name].Type.Kind() == reflect.Bool {
+			def = "false" // a bool carries no default tag, and its zero value is the default
+		}
+		// the whole line, or `= true` and a blank `=` would both pass as a prefix match
+		want := "\n# " + name + " = " + def + "\n"
 		assert.Contains(t, body, want, "knob %s must appear in the template with its default", name)
 	}
 
@@ -303,10 +373,14 @@ func TestKnobNames_iniNameMatchesLongName(t *testing.T) {
 			continue
 		}
 		assert.Equal(t, f.Tag.Get("long"), f.Tag.Get("ini-name"), "field %s: a config key must match its flag", f.Name)
-		assert.NotEmpty(t, f.Tag.Get("default"), "field %s: a knob with no default resolves to a zero value", f.Name)
+		// go-flags refuses a default on a bool, whose zero value is the deliberate default: off
+		if f.Type.Kind() != reflect.Bool {
+			assert.NotEmpty(t, f.Tag.Get("default"), "field %s: a knob with no default resolves to a zero value", f.Name)
+		}
 	}
 	assert.Equal(t, []string{"idle-timeout", "hard-timeout", "stagger-delay", "max-parallel",
-		"verify-groups", "verify-group-by", "tasks-dir", "auto-exit", "profile", "codex-sandbox"}, knobNames())
+		"verify-groups", "verify-group-by", "tasks-dir", "auto-exit", "profile", "codex-sandbox",
+		"enable-opencode-project-config"}, knobNames())
 }
 
 func TestResolveContext_shapes(t *testing.T) {
@@ -567,11 +641,12 @@ func TestOptions_checkNames(t *testing.T) {
 
 func TestOptions_executorOpts(t *testing.T) {
 	clk := &mocks.ClockMock{}
-	o := options{IdleTimeout: time.Minute, HardTimeout: time.Hour, PreserveAPIKey: true, WorkDir: "/ignored", CodexSandbox: "danger-full-access"}
+	o := options{IdleTimeout: time.Minute, HardTimeout: time.Hour, PreserveAPIKey: true, WorkDir: "/ignored", CodexSandbox: "danger-full-access",
+		OpencodeProjectConfig: true}
 
 	got := o.executorOpts(reviewContext{WorkDir: "/resolved"}, clk)
 	assert.Equal(t, executor.Opts{IdleTimeout: time.Minute, HardTimeout: time.Hour, CodexSandbox: "danger-full-access",
-		WorkDir: "/resolved", PreserveAPIKey: true, Clock: clk}, got,
+		OpencodeProjectConfig: true, WorkDir: "/resolved", PreserveAPIKey: true, Clock: clk}, got,
 		"the subprocess runs where {{WORKDIR}} points, never where the raw flag does")
 }
 

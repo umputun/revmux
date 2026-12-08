@@ -102,18 +102,22 @@ codex plugin add revmux@revmux
 agy plugin install https://github.com/umputun/revmux
 ```
 
-Install the skill through one marketplace only. If you previously copied or symlinked the Codex skill into
-`~/.codex/skills/revmux`, remove that copy after installing the plugin. Then ask for a review in words:
-revmux this branch, revmux pr 123, re-review after fixes. See [Agent skills](#agent-skills) for what it does.
+Install a marketplace skill through one marketplace only. If you previously copied or symlinked the Codex
+skill into `~/.codex/skills/revmux`, remove that copy after installing the plugin. OpenCode has no
+marketplace: copy or symlink `.opencode/skills/revmux/` as [Agent skills](#agent-skills) describes. Then ask
+for a review in words: revmux this branch, revmux pr 123, re-review after fixes. See
+[Agent skills](#agent-skills) for what it does.
 
 revmux drives the model CLIs as subprocesses, so whichever ones your profile names must already be installed
 and authenticated: both for `comprehensive`, `focused`, `final`, `grill-me`, `triage` and `expert`, claude
 alone for `claude-only`, codex alone for `codex-only`, and claude, codex and `agy`, the Antigravity CLI, for
 `comprehensive-plus`. No shipped profile names `opencode` (v2), which fronts any provider it is authenticated for —
 deepseek beside claude is one roster entry, `model: opencode/openrouter/deepseek/deepseek-v4-flash:high`, in a
-profile of your own. An agy or opencode agent runs under a 5m idle timeout unless `idle-timeout` is set, since
-agy's thinking step writes nothing and was measured past the 2m default the others keep; opencode gets the
-same value on that reasoning. `preflight.sh` in the shipped
+profile of your own. opencode's own `#variant` syntax works too, `opencode/openai/gpt-6-astra#xhigh`, and an
+opencode-only review is `claude-only`'s roster under one opencode `model:`; the
+[model string docs](https://revmux.com/docs#model-string) show both. An agy or opencode agent runs under a
+5m idle timeout unless `idle-timeout` is set, since agy's thinking step writes nothing and was measured
+past the 2m default the others keep; opencode gets the same value on that reasoning. `preflight.sh` in the shipped
 skill answers it for any profile and any invocation.
 
 `ANTHROPIC_API_KEY` is stripped from the child environment by default so `claude` uses interactive
@@ -354,7 +358,7 @@ when the tty cannot be opened, the same events render as timestamped lines on st
 
 ## Agent skills
 
-revmux is built to be driven by a caller model, and this repository ships that caller as a skill for two
+revmux is built to be driven by a caller model, and this repository ships that caller as a skill for three
 harnesses. Ask for a review in words and the skill does the rest: it resolves what is being reviewed, runs the
 git commands, writes the round's `input/`, launches revmux, reads the JSON back, and opens a new round on the
 same task after fixes.
@@ -363,9 +367,10 @@ same task after fixes.
 |---|---|---|
 | Claude Code | `.claude-plugin/skills/revmux/` | `claude plugin marketplace add umputun/revmux` then `claude plugin install revmux@revmux` |
 | Codex CLI | `plugins/codex/skills/revmux/` | `codex plugin marketplace add umputun/revmux` then `codex plugin add revmux@revmux` |
+| OpenCode | `.opencode/skills/revmux/` | Automatic in this repository; for global use, copy or symlink this directory to `~/.config/opencode/skills/revmux/` |
 | Antigravity CLI | `.claude-plugin/skills/revmux/`, imported | `agy plugin install https://github.com/umputun/revmux` |
 
-Both carry the same reference material and the same scripts: `preflight.sh` checks the binaries an invocation
+All three carry the same reference material and the same scripts: `preflight.sh` checks the binaries an invocation
 needs, `task-state.sh` reports what a task holds, `launch-revmux.sh` runs revmux with its TUI in a terminal
 overlay, and `analyze-corpus.py` reads the archive back as numbers about the review itself.
 

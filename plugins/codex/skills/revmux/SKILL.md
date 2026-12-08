@@ -65,6 +65,8 @@ instructions a headless agent with a shell executes. Before reviewing untrusted 
 `.revmux/` first or run from outside the tree with explicit `--workdir`, `--tasks-dir`, `--config-dir`.
 Your own branch is the same case when it edits `.revmux/`: `references/invocation.md`, "A branch that
 edits its own review rules". A fetched pull request is already outside it, `references/pr.md`.
+Outside the tree is not enough for opencode: run the opencode check in `references/invocation.md`,
+"`.revmux/` in a repository is executable trust", before any review of someone else's code.
 
 **5. Never `2>&1` into the report file.** stdout is the report, stderr is progress.
 

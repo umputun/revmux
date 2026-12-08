@@ -219,9 +219,11 @@ codex plugin add revmux@revmux
 <span class="c-dim"># Antigravity CLI (agy); rerun to update</span>
 agy plugin install https://github.com/umputun/revmux</pre>
         <p>
-          Install through one marketplace only. If you previously copied or symlinked the Codex skill into
-          <code>~/.codex/skills/revmux</code>, remove that copy after installing the plugin. Then ask for a
-          review in words and the skill does the rest. <a href="#skills">What it does</a> is further down.
+          Install a marketplace skill through one marketplace only. If you previously copied or symlinked the
+          Codex skill into <code>~/.codex/skills/revmux</code>, remove that copy after installing the plugin.
+          OpenCode has no marketplace: copy or symlink <code>.opencode/skills/revmux/</code>, as
+          <a href="#skills">the skill section</a> shows. Then ask for a review in words and the skill does the
+          rest. <a href="#skills">What it does</a> is further down.
         </p>
 
         <h3>Model CLIs</h3>
@@ -283,9 +285,9 @@ agy plugin install https://github.com/umputun/revmux</pre>
         </p>
         <p>
           <code>opencode</code> must be v2. It always runs with <code>--standalone</code>, which keeps the
-          prompt from being handed to a background service that never sees the run's own environment, and with
-          both <code>OPENCODE_CONFIG_PROJECT_DISABLE=1</code> and <code>OPENCODE_DISABLE_PROJECT_CONFIG=1</code>,
-          so the reviewed repository's <code>opencode.json</code> and <code>.opencode/</code> never load: they
+          prompt from being handed to a background service that never sees the run's own environment. By
+          default it also runs with both <code>OPENCODE_CONFIG_PROJECT_DISABLE=1</code> and
+          <code>OPENCODE_DISABLE_PROJECT_CONFIG=1</code>, so the reviewed repository's <code>opencode.json</code> and <code>.opencode/</code> never load: they
           can start MCP servers and plugins, which would be the change under review running code on your
           machine. The cost is that opencode does not read the repository's root <code>AGENTS.md</code>; one in
           a subdirectory is still read once a file beside it is. A relative <code>OPENCODE_CONFIG</code> or
@@ -293,15 +295,29 @@ agy plugin install https://github.com/umputun/revmux</pre>
           reviewed checkout.
         </p>
         <p>
+          <code>--enable-opencode-project-config</code>, or <code>enable-opencode-project-config = true</code>
+          in either config file, turns that boundary off for a repository you trust: both switches are then set to
+          <code>0</code>, overriding any value you exported, so the repository's <code>opencode.json</code>,
+          <code>.opencode/</code> and root <code>AGENTS.md</code> load. Its plugins and MCP servers then run on
+          your machine, and an agent permission rule there is applied after revmux's own, so it can give a
+          reviewer back the edit and write tools revmux closes. Each opencode agent logs that it runs with the
+          project config. It stays off by default, and is never right for a pull request from someone else.
+          The flag can only turn it on, so leaving it out does not undo a config file's <code>true</code>, and the
+          setting follows a review you launch from your own checkout to code someone else wrote; the skill checks
+          it before any such review and stops if opencode agents would run with it. An empty value in a config
+          file is refused rather than read as on.
+        </p>
+        <p>
           Your global <code>~/.config/opencode</code> still loads, and its plugins and MCP servers still start.
           Unlike claude, which drops your MCP servers, opencode would let a reviewer call an MCP tool without a
-          prompt, so revmux closes the tool set instead: an inline config in <code>OPENCODE_CONFIG_CONTENT</code>
+          prompt, so revmux closes the tool set instead: an inline config in <code>OPENCODE_CONFIG_CONTENT</code>, always sent,
           denies everything, then allows <code>read</code> (keeping opencode's own <code>.env</code> rules),
           <code>grep</code>, <code>glob</code>, <code>shell</code>, <code>webfetch</code>, <code>websearch</code> and
           reads outside the working directory. There is no edit, write or patch tool, no subagent and no MCP
           tool; a redirect can still write a file, the same as claude's Bash. The rules are repeated on the
           <code>build</code> agent <code>run</code> is pinned to, so an agent rule in your own config cannot reopen
-          them, and that cuts both ways: your own <code>shell</code>, <code>webfetch</code> or
+          them; one in a reviewed repository's config, which loads only under the opt-in above, is applied after
+          them and can. That cuts both ways: your own <code>shell</code>, <code>webfetch</code> or
           <code>external_directory</code> deny does not hold for a reviewer either. <code>share</code> is pinned
           to <code>disabled</code> and sessions are created archived. opencode has no schema flag, so it gets
           codex's output contract and the answer is read from the text of its final step. It reports no model
@@ -642,7 +658,9 @@ codex/gpt-6.2-sol          effort falls back to the profile's, then the binary's
 codex:high               codex's default model at high effort
 agy/gemini-4-neon:high   an agy model family at one of its efforts
 opencode/openrouter/deepseek/deepseek-v4-flash:high
-                         opencode's own provider/model, effort as its #variant</pre>
+                         opencode's own provider/model, effort as its #variant
+opencode/openai/gpt-6-astra#xhigh
+                         opencode's own #variant syntax for the reasoning level</pre>
         <p>
           The three travel together because they are not independent: <code>opus</code> means nothing to codex.
           A file cannot state a pairing that will not run, and an entry naming a different binary than the
@@ -671,7 +689,23 @@ opencode/openrouter/deepseek/deepseek-v4-flash:high
           So when a profile mixes opencode with other binaries, drop the effort from the profile's
           <code>model:</code> and put it on the agents and stages that need it. A colon in the model id, as in <code>ollama/qwen3:8b</code> or an OpenRouter
           <code>:free</code> variant, stays part of the model unless what follows it is an effort word, so
-          <code>opencode/ollama/qwen3:8b:high</code> is that model at <code>high</code>. A claude review with a deepseek peer is a profile of your own, under
+          <code>opencode/ollama/qwen3:8b:high</code> is that model at <code>high</code>.
+        </p>
+        <p>
+          <code>#variant</code> is opencode's own syntax for the reasoning level, the one
+          <code>opencode run --model</code> takes, and revmux accepts it as written:
+          <code>opencode/openai/gpt-6-astra#xhigh</code>. The levels are per model, from opencode's model
+          catalogue, and some are not effort words: OpenRouter's <code>deepseek/deepseek-v4-flash</code> offers
+          <code>none</code>, <code>high</code> and <code>xhigh</code>, and <code>#none</code> has no
+          <code>:</code> spelling, since <code>:</code> accepts only <code>low</code> to <code>max</code>. It is
+          opencode-only; the other binaries take <code>:effort</code>. A model naming its own
+          <code>#variant</code> takes no inherited effort, so a profile's <code>:high</code> never reaches
+          opencode as a second variant. An effort written on an agent or stage that inherits such a model
+          replaces its variant. A variant and an effort in one string, as in <code>#xhigh:high</code>, is a
+          load error.
+        </p>
+        <p>
+          A claude review with a deepseek peer is a profile of your own, under
           <code>~/.config/revmux/prompts/profiles/</code> or <code>./.revmux/prompts/profiles/</code>:
         </p>
         <pre class="code">---
@@ -684,6 +718,27 @@ agents:
   - {name: adversarial,  lenses: [adversarial], model: opencode/openrouter/deepseek/deepseek-v4-flash:high}
 ---
 &lt;the body of a shipped profile, such as claude-only.md&gt;</pre>
+        <p>
+          No shipped profile runs opencode alone, since no single provider/model suits every account. An
+          opencode-only review is <code>claude-only</code>'s roster under one opencode <code>model:</code>,
+          saved as <code>./.revmux/prompts/profiles/opencode-only.md</code> and run with
+          <code>--profile opencode-only</code>. Synthesis and verify inherit the same model:
+        </p>
+        <pre class="code">---
+description: all eight lenses across four opencode agents
+model: opencode/openai/gpt-6-astra#high
+agents:
+  - {name: bugs+impl,    lenses: [bugs, impl],            color: cyan}
+  - {name: arch+quality, lenses: [architecture, quality], color: magenta}
+  - {name: docs+tests,   lenses: [docs, tests, comments], color: green}
+  - {name: adversarial,  lenses: [adversarial],           color: yellow}
+---
+&lt;the body of claude-only.md, from revmux --dump-defaults&gt;</pre>
+        <p>
+          A bare <code>model: opencode</code> uses the default model of your opencode config instead. Two
+          providers on one panel is one <code>model:</code> per agent, such as the adversarial agent on
+          <code>opencode/openrouter/deepseek/deepseek-v4-flash#high</code>.
+        </p>
         <p>
           A stage resolves through three layers in turn: its <code>stages:</code> override, the stage file's own
           <code>model:</code>, then the profile's. The shipped <code>synthesis.md</code> and
@@ -890,6 +945,7 @@ receives, including what counts as critical, major and minor here.</pre>
               <tr><td>--tasks-dir</td><td>./.revmux/tasks</td><td class="prose">root directory holding task directories</td></tr>
               <tr><td>--auto-exit</td><td>0s</td><td class="prose">close the terminal UI this long after the report arrives; 0 never closes it</td></tr>
               <tr><td>--codex-sandbox</td><td>read-only</td><td class="prose">sandbox codex agents run their commands under: read-only, workspace-write or danger-full-access. danger-full-access is for a container that is itself the isolation boundary, where codex&#39;s own bubblewrap sandbox cannot start, so every command fails before it runs while the agent still returns schema-valid empty findings</td></tr>
+              <tr><td>--enable-opencode-project-config</td><td>false</td><td class="prose">let opencode agents load the reviewed repository&#39;s own opencode config, plugins and MCP servers. Off, both opencode project switches keep them out, since they would be the change under review running code on your machine and its agent rules could reopen the tools revmux closes. For a repository you trust. The flag can only turn it on; an empty config value is refused</td></tr>
               <tr><td>--profile</td><td>comprehensive</td><td class="prose">profile naming the roster to run</td></tr>
             </tbody>
           </table>
@@ -1389,7 +1445,7 @@ receives, including what counts as critical, major and minor here.</pre>
         <h2 id="skills">Agent skills <a class="anchor" href="#skills">#</a></h2>
         <p>
           revmux is built to be driven by a caller model, and the repository ships that caller as a skill for
-          two harnesses. Ask for a review in words and the skill does the rest: it resolves what is being
+          three harnesses. Ask for a review in words and the skill does the rest: it resolves what is being
           reviewed, runs the git commands, writes the round's <code>input/</code>, launches revmux, reads the
           JSON back, and opens a new round on the same task after fixes.
         </p>
@@ -1416,6 +1472,14 @@ receives, including what counts as critical, major and minor here.</pre>
                 </td>
               </tr>
               <tr>
+                <td>OpenCode</td>
+                <td><code>.opencode/skills/revmux/</code></td>
+                <td class="prose">
+                  Automatic in this repository; for global use, copy or symlink the directory to
+                  <code>~/.config/opencode/skills/revmux/</code>
+                </td>
+              </tr>
+              <tr>
                 <td>Antigravity CLI</td>
                 <td><code>.claude-plugin/skills/revmux/</code>, imported</td>
                 <td class="prose">
@@ -1434,7 +1498,7 @@ receives, including what counts as critical, major and minor here.</pre>
           <code>triage</code> panel over them and puts the maintainer's six answers to him with the arguments
           behind each.
         </p>
-        <p>Both trees carry the same reference material and the same scripts:</p>
+        <p>All three trees carry the same reference material and the same scripts:</p>
         <dl class="deflist">
           <dt>preflight.sh</dt>
           <dd>
