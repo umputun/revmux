@@ -4,7 +4,7 @@
 # that change directory inside the generated shell pass it as the helper's second argument; the other
 # five hand it to the backend itself, through --cwd or an initial-working-directory setting, and pass
 # nothing here. A backend that hand-rolls any of that is still valid shell, which the linter
-# passes, and both plugin trees carry the same mistake, which `diff -r` passes. That is how the iTerm2
+# passes, and all three skill trees carry the same mistake, which `diff -r` passes. That is how the iTerm2
 # path shipped waiting ten seconds for a pid nothing ever wrote (#29), losing the report of a review
 # that had finished.
 #
@@ -24,7 +24,7 @@ set -eu
 
 files="$*"
 if [ -z "$files" ]; then
-    files=".claude-plugin/skills/revmux/scripts/launch-revmux.sh plugins/codex/skills/revmux/scripts/launch-revmux.sh"
+    files=".claude-plugin/skills/revmux/scripts/launch-revmux.sh plugins/codex/skills/revmux/scripts/launch-revmux.sh .opencode/skills/revmux/scripts/launch-revmux.sh"
 fi
 
 status=0

@@ -27,7 +27,7 @@ Concrete, in rough order of how much it costs:
 - **Anything but the report on stdout** — a status line, a warning or a banner there makes
   `revmux > findings.json` unparseable, which is the primary way it is used.
 - **Documentation that states a flag, exit code, JSON field or archive path the binary does not
-  have** — `site/`, `README.md` and both skill trees are executed by agents without checking.
+  have** — `site/`, `README.md` and all three skill trees are executed by agents without checking.
 
 ## Blast radius
 
@@ -65,7 +65,7 @@ Noise here:
 
 Real here:
 
-- A contradiction or a stale fact in `.claude/rules/`, `CLAUDE.md`, `site/` or either skill tree.
+- A contradiction or a stale fact in `.claude/rules/`, `CLAUDE.md`, `site/` or any skill tree.
   Those are contracts a machine executes against, so a wrong statement is a defect rather than a
   wording nit. A wording *preference* in the same files is still noise.
 - A change that makes a round un-auditable, or that widens the one carve-out in the
@@ -78,9 +78,9 @@ Real here:
   the rule, not an oversight.
 - **Context variables expand to paths, never to file content.** Prompt composition stats the
   caller's files and never opens one.
-- **The two skill trees carry byte-identical `references/` and `scripts/`.** `.claude-plugin/` and
-  `plugins/codex/` duplicate on purpose — a plugin must be self-contained once installed. Only
-  `SKILL.md` differs. A `diff -r` of the other two directories coming back empty is the invariant.
+- **The three skill trees carry byte-identical `references/` and `scripts/`.** `.claude-plugin/`,
+  `plugins/codex/` and `.opencode/skills/revmux/` duplicate on purpose — a skill must be self-contained
+  once installed. Only `SKILL.md` differs. Pairwise `diff -r` of the other directories must be empty.
 - **The severity bar and the "what not to report" block are duplicated byte-identical across
   shipped profiles.** Nothing composes them from one place, deliberately; three profiles carry
   their own variant because their review shape needs a different bar.
@@ -97,7 +97,7 @@ Real here:
 
 ## Languages in play
 
-Go is the binary. Markdown under `.claude/rules/`, `app/prompt/defaults/` and both skill trees is
+Go is the binary. Markdown under `.claude/rules/`, `app/prompt/defaults/` and all three skill trees is
 instructions a model executes, so judge it as a contract rather than as prose. Shell scripts are
 shellcheck-gated in CI where any output at all fails the job, including info-level findings. One
 Python script under each skill tree aggregates the archive and has its own tests.

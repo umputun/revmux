@@ -41,8 +41,10 @@ test: test-scripts
 	rm coverage.out coverage_no_mocks.out
 
 test-scripts:
-	.github/scripts/test-task-state.sh
-	.github/scripts/test-preflight.sh
+	@for tree in .claude-plugin/skills/revmux plugins/codex/skills/revmux .opencode/skills/revmux; do \
+		.github/scripts/test-task-state.sh "$$tree/scripts/task-state.sh" || exit; \
+		.github/scripts/test-preflight.sh "$$tree/scripts/preflight.sh" || exit; \
+	done
 	.github/scripts/test-validate-codex-marketplace.sh
 
 lint: lint-go lint-scripts
@@ -54,20 +56,19 @@ lint-go:
 # checked by nothing local. The command is copied from .github/workflows/ci.yml verbatim: that job
 # pipes shellcheck through xargs, so ANY output fails it, info-level findings included.
 # the helper check is not something shellcheck can express: a backend that hand-rolls its inner command
-# is valid shell, and both trees carry the copy, so the linter and check-plugins both pass it.
+# is valid shell, and all three trees carry the copy, so the linter and check-plugins both pass it.
 lint-scripts:
 	find . -name '*.sh' -not -path './.git/*' -not -path './vendor/*' -print0 | xargs -0 shellcheck
 	sh .github/scripts/check-sentinel-helpers.sh
 
-# the two skill trees ship to different harnesses and each must be self-contained once installed, so
-# plugins/codex/ is a hand-maintained copy rather than a link. What must not diverge is the content:
-# an edit to one tree's references/ or scripts/ that never reached the other is a skill that behaves
-# one way under claude and another under codex. The validator also pins the marketplace source, policy,
-# manifest version, the payload's entry files and the size of both SKILL.md bodies, which the two diffs
-# above do not cover.
+# the three skill trees ship to different harnesses and each must be self-contained once installed.
+# What must not diverge is their references/ or scripts/ content. The validator also pins the
+# marketplace source, policy, manifest version, payload entry files and all three SKILL.md body sizes.
 check-plugins:
 	diff -r .claude-plugin/skills/revmux/references plugins/codex/skills/revmux/references
 	diff -r .claude-plugin/skills/revmux/scripts plugins/codex/skills/revmux/scripts
+	diff -r .claude-plugin/skills/revmux/references .opencode/skills/revmux/references
+	diff -r .claude-plugin/skills/revmux/scripts .opencode/skills/revmux/scripts
 	python3 .github/scripts/validate-codex-marketplace.py
 	@echo "plugin trees agree"
 

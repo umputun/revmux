@@ -148,6 +148,7 @@
               <tr><td>--tasks-dir=&lt;dir&gt;</td><td>./.revmux/tasks</td><td class="prose">root directory holding task directories. Also a config key</td></tr>
               <tr><td>--auto-exit=&lt;d&gt;</td><td>0s</td><td class="prose">close the terminal UI this long after the report arrives; 0 never closes it. Also a config key</td></tr>
               <tr><td>--codex-sandbox=&lt;mode&gt;</td><td>read-only</td><td class="prose">sandbox codex agents run their commands under: read-only, workspace-write or danger-full-access. danger-full-access is for a container that is itself the isolation boundary, where codex&#39;s own bubblewrap sandbox cannot start. Also a config key</td></tr>
+              <tr><td>--enable-opencode-project-config</td><td></td><td class="prose">let opencode agents load the reviewed repository&#39;s own opencode config, plugins and MCP servers; off by default. The flag can only turn it on: omitting it leaves a config file&#39;s <code>true</code> in force. Also a config key</td></tr>
               <tr><td>--profile=&lt;name&gt;</td><td>comprehensive</td><td class="prose">profile naming the roster to run. Also a config key</td></tr>
               <tr><td>--config-dir=&lt;dir&gt;</td><td>~/.config/revmux</td><td class="prose">directory holding the config file and the prompt tree</td></tr>
               <tr><td>--init</td><td></td><td class="prose">materialize the resolved prompt tree and a config template into <code>./.revmux/</code></td></tr>
@@ -159,7 +160,7 @@
 
         <h2 id="knobs">Config keys <a class="anchor" href="#knobs">#</a></h2>
         <p>
-          The nine runtime knobs above also read from <code>./.revmux/config</code> and
+          The eleven runtime knobs above also read from <code>./.revmux/config</code> and
           <code>~/.config/revmux/config</code>, under the same name as the flag, in INI format. Command line
           wins, then project, then user, then the default, merged per key. Every other flag is command line
           only.
@@ -179,6 +180,7 @@
               <tr><td>tasks-dir</td><td>./.revmux/tasks</td><td class="prose">root directory holding task directories</td></tr>
               <tr><td>auto-exit</td><td>0s</td><td class="prose">close the terminal UI this long after the report arrives; 0 never closes it</td></tr>
               <tr><td>codex-sandbox</td><td>read-only</td><td class="prose">sandbox codex agents run their commands under: read-only, workspace-write or danger-full-access. danger-full-access is for a container that is itself the isolation boundary, where codex&#39;s own bubblewrap sandbox cannot start</td></tr>
+              <tr><td>enable-opencode-project-config</td><td>false</td><td class="prose">let opencode agents load the reviewed repository&#39;s own opencode config, plugins and MCP servers; for a repository you trust. <code>true</code> or <code>false</code>; an empty value is refused, since go-flags would read it as on</td></tr>
               <tr><td>profile</td><td>comprehensive</td><td class="prose">profile naming the roster to run</td></tr>
             </tbody>
           </table>
@@ -306,7 +308,10 @@ codex:high               codex's default model at high effort
 agy/gemini-4-neon:high   an agy model family at one of its efforts
 opencode/openrouter/deepseek/deepseek-v4-flash:high
                          opencode's own provider/model, effort as its #variant
+opencode/openai/gpt-6-astra#xhigh
+                         opencode's own #variant syntax for the reasoning level
 opencode/ollama/qwen3:8b an opencode model id with a colon of its own
+opencode/m/x#xhigh:high  <span class="c-crimson">refused: a #variant and an effort name the variant twice</span>
 claude/                  <span class="c-crimson">refused: a second spelling of `claude`</span>
 claude/opus:hgih         <span class="c-crimson">refused: not an effort</span></pre>
         <div class="scroll-x">
@@ -325,7 +330,9 @@ claude/opus:hgih         <span class="c-crimson">refused: not an effort</span></
           error, except under <code>opencode/</code>, where it stays part of the model and a typo fails at launch. A stage resolves through its
           <code>stages:</code> override, then the stage file's own <code>model:</code>, then the profile's. An
           entry naming a different binary than the profile brings its own model rather than inheriting one
-          belonging to the other; effort carries across, since it belongs to neither model. Ask
+          belonging to the other; effort carries across, since it belongs to neither model. opencode alone also
+          takes its own <code>#variant</code>, kept verbatim in the model: such a model inherits no effort, and an
+          effort written where that model is inherited replaces its variant. Ask
           <code>revmux config</code> for what a given invocation resolves to.
         </p>
 

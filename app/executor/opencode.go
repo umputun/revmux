@@ -37,12 +37,21 @@ const opencodeConfig = `{"share":"disabled","permission":` + opencodePermission 
 // review running code on the reviewer's machine. The price is that its root AGENTS.md is not loaded;
 // one in a subdirectory still is, once a file beside it is read.
 //
+// projectConfig is the operator's opt-out of that boundary, --enable-opencode-project-config. Both
+// switches are then set to 0 rather than left out, since an inherited 1 would otherwise keep the config
+// off while the flag says it is on; the first switch decides whenever it is set, 0 and empty both
+// loading the project config, which was measured on 2.4.6.
+//
 // OPENCODE_CONFIG and OPENCODE_CONFIG_DIR name a file and a directory that load even with the project
 // config off. A relative one would resolve in the reviewed checkout, the child's working directory, so
 // it is anchored to the directory revmux was started in. An entry appended here wins over the inherited
 // one, since exec keeps the last value of a duplicated key.
-func opencodeEnv() []string {
-	env := []string{"OPENCODE_CONFIG_PROJECT_DISABLE=1", "OPENCODE_DISABLE_PROJECT_CONFIG=1",
+func opencodeEnv(projectConfig bool) []string {
+	disable := "1"
+	if projectConfig {
+		disable = "0"
+	}
+	env := []string{"OPENCODE_CONFIG_PROJECT_DISABLE=" + disable, "OPENCODE_DISABLE_PROJECT_CONFIG=" + disable,
 		"OPENCODE_CONFIG_CONTENT=" + opencodeConfig}
 	for _, name := range []string{"OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR"} {
 		v := os.Getenv(name)
@@ -79,15 +88,23 @@ func (o *Opencode) Run(ctx context.Context, req Request, sink EventSink) (Result
 	if o.opts.IdleTimeout > 0 {
 		o.emit(sink, Event{Kind: EventInfo, Text: "idle timeout: " + o.opts.IdleTimeout.String()})
 	}
-	if req.Effort != "" && req.Model == "" {
+	switch {
+	case req.Effort != "" && req.Model == "":
 		// the variant rides on the model id, so with no model there is nothing to attach it to
 		o.emit(sink, Event{Kind: EventInfo, Text: "effort " + req.Effort + " not applied: no model to carry the variant"})
+	case req.Effort != "" && strings.Contains(req.Model, "#"):
+		// the model names its own #variant, which wins; a second one would fail the run
+		o.emit(sink, Event{Kind: EventInfo, Text: "effort " + req.Effort + " not applied: the model names its own #variant"})
+	}
+	if o.opts.OpencodeProjectConfig {
+		o.emit(sink, Event{Kind: EventInfo, Text: "project config enabled: the reviewed repository's opencode config, " +
+			"plugins and MCP servers load"})
 	}
 	shape := o.shape(req.Schema)
 	spec := runSpec{
 		argv: o.args(req),
 		sink: sink,
-		env:  opencodeEnv(),
+		env:  opencodeEnv(o.opts.OpencodeProjectConfig),
 		parse: func(ctx context.Context, r io.Reader) Result {
 			return o.parseStream(ctx, r, sink, shape)
 		},
@@ -104,12 +121,13 @@ func (o *Opencode) Run(ctx context.Context, req Request, sink EventSink) (Result
 // --thinking puts the reasoning on the stream, which is the only narration a run told to answer with
 // nothing but JSON produces. --agent build pins the agent opencodeConfig repeats its permissions on, or a
 // default_agent in the user's global config runs one they do not reach. The effort is the model's
-// variant, `provider/model#high`; an unknown one fails the run before any request is made.
+// variant, `provider/model#high`; an unknown one fails the run before any request is made. A model that
+// already names its own `#variant` keeps it and takes no effort on top.
 func (o *Opencode) args(req Request) []string {
 	argv := []string{"run", "--standalone", "--format", "json", "--archived", "--thinking", "--agent", "build"}
 	if req.Model != "" {
 		model := req.Model
-		if req.Effort != "" {
+		if req.Effort != "" && !strings.Contains(model, "#") {
 			model += "#" + req.Effort
 		}
 		argv = append(argv, "--model", model)

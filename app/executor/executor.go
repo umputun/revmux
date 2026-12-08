@@ -68,10 +68,13 @@ type Opts struct {
 	IdleTimeout time.Duration
 	HardTimeout time.Duration
 	// CodexSandbox selects the codex --sandbox policy; empty means read-only.
-	CodexSandbox   string
-	WorkDir        string
-	PreserveAPIKey bool
-	Clock          Clock
+	CodexSandbox string
+	// OpencodeProjectConfig lets opencode load the reviewed repository's own config, plugins and MCP
+	// servers included; off, both project switches keep it out.
+	OpencodeProjectConfig bool
+	WorkDir               string
+	PreserveAPIKey        bool
+	Clock                 Clock
 }
 
 // Request carries everything that varies between runs of one executor.

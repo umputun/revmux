@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 )
@@ -142,6 +143,14 @@ func (p *proc) start(ctx context.Context, spec runSpec, prompt string) (*procRun
 	cmd := p.runner.Command(ctx, p.bin, spec.argv...)
 	cmd.Env = append(p.childEnv(), spec.env...)
 	cmd.Dir = p.opts.WorkDir
+	if cmd.Dir != "" {
+		// exec points PWD at Dir only when Env is nil, so with an explicit Env the child would inherit
+		// revmux's own PWD, naming a directory it is not in; the last duplicate key wins. PWD is absolute
+		// by definition, and a relative one would resolve a second time inside Dir.
+		if dir, err := filepath.Abs(cmd.Dir); err == nil {
+			cmd.Env = append(cmd.Env, "PWD="+dir)
+		}
+	}
 	cmd.Stdin = strings.NewReader(prompt)
 
 	stdout, err := cmd.StdoutPipe()

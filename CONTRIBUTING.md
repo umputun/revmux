@@ -40,7 +40,7 @@ Before submitting a PR, critically evaluate the tradeoff between what the featur
 
 No test may spawn a real `claude` or `codex` process. Subprocess behavior is covered with a mocked `CommandRunner` and recorded fixtures.
 
-The two skill trees under `.claude-plugin/` and `plugins/codex/` carry duplicate copies of `references/` and `scripts/` on purpose, since a plugin has to be self-contained once installed. A change to one must be made to the other, and `make check-plugins` verifies they agree. CI runs it, so a one-sided edit fails the build.
+The three skill trees under `.claude-plugin/`, `plugins/codex/` and `.opencode/skills/revmux/` carry duplicate copies of `references/` and `scripts/` on purpose, since a skill has to be self-contained once installed. A change to one must be made to the other two, and `make check-plugins` verifies they agree. CI runs it, so a one-sided edit fails the build.
 
 ## Code Style
 
@@ -57,6 +57,6 @@ PRs without a clear problem statement will be closed. If you cannot articulate t
 
 ## Pull Request Process
 
-1. Update the README.md with details of changes if applicable. A change to a flag, a roster key, an exit code or the JSON shape belongs in the README and in both skill trees, in the same commit as the code.
+1. Update the README.md with details of changes if applicable. A change to a flag, a roster key, an exit code or the JSON shape belongs in the README and in all three skill trees, in the same commit as the code.
 2. The PR should work for all configured platforms and pass all tests
 3. PR will be merged once it receives approval from maintainers

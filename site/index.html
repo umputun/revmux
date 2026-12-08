@@ -855,10 +855,21 @@ roster receives, including what counts as critical, major and minor here.</pre>
               <p><code>codex plugin marketplace add umputun/revmux</code></p>
               <p><code>codex plugin add revmux@revmux</code></p>
               <p class="small" style="margin-top: 14px">
-                Same reference material and the same scripts. Both trees carry <code>preflight.sh</code>,
+                Same reference material and the same scripts. All three trees carry <code>preflight.sh</code>,
                 <code>task-state.sh</code>, <code>launch-revmux.sh</code> and <code>analyze-corpus.py</code>.
                 If you previously copied or symlinked the skill into
                 <code>~/.codex/skills/revmux</code>, remove that copy after installing the plugin.
+              </p>
+            </div>
+            <div class="card" style="grid-column: 1 / -1">
+              <span class="eyebrow">opencode</span>
+              <h3>Skill directory</h3>
+              <p><code>git clone https://github.com/umputun/revmux.git</code></p>
+              <p><code>mkdir -p ~/.config/opencode/skills</code></p>
+              <p><code>ln -s "$PWD/revmux/.opencode/skills/revmux" ~/.config/opencode/skills/revmux</code></p>
+              <p class="small" style="margin-top: 14px">
+                No marketplace: OpenCode reads skills from <code>~/.config/opencode/skills/</code>, and inside a
+                revmux checkout it finds this one by itself.
               </p>
             </div>
           </div>

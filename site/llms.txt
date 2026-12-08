@@ -20,7 +20,7 @@ revmux runs a review and returns findings, and does nothing else. It performs no
 - Terminal UI with a per-process status table and a findings browser, or timestamped stderr lines with `--no-tui`
 - JSON on stdout by default with `--markdown` as the alternative, and exit codes 0, 1, 2 that callers script against
 - Issue triage as a second job: point it at an issue, proposal or discussion and the `triage` profile runs a four-way panel (is the claim true of the code today, how comparable asks were decided before, the case for, the case against, what the work reaches into), returning arguments for a maintainer to weigh rather than a verdict
-- Caller shipped as an agent skill for Claude Code and Codex CLI, including a launcher that runs the TUI in a terminal overlay
+- Caller shipped as an agent skill for Claude Code, Codex CLI and OpenCode, including a launcher that runs the TUI in a terminal overlay
 
 ## Docs
 

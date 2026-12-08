@@ -8,10 +8,11 @@ trap 'rm -rf "$work"' EXIT
 
 mkdir -p "$work/.github/scripts"
 cp "$src/.github/scripts/validate-codex-marketplace.py" "$work/.github/scripts/"
-cp -R "$src/.agents" "$src/.claude-plugin" "$src/plugins" "$work/"
+cp -R "$src/.agents" "$src/.claude-plugin" "$src/plugins" "$src/.opencode" "$work/"
 
 claude_skill=".claude-plugin/skills/revmux/SKILL.md"
 codex_skill="plugins/codex/skills/revmux/SKILL.md"
+opencode_skill=".opencode/skills/revmux/SKILL.md"
 limit=23500
 
 failures=0
@@ -56,7 +57,7 @@ expect_fail() {
 
 expect_pass "current tree"
 
-for skill in "$claude_skill" "$codex_skill"; do
+for skill in "$claude_skill" "$codex_skill" "$opencode_skill"; do
     write_skill "$skill" 20 x "$limit"
     expect_pass "$skill at the limit"
     write_skill "$skill" 20 x $((limit + 1))
@@ -76,7 +77,7 @@ for skill in "$claude_skill" "$codex_skill"; do
     expect_fail "$skill missing front matter" "$skill: front matter is missing"
     restore "$skill"
 done
-expect_pass "both restored"
+expect_pass "all restored"
 
 if [ "$failures" -gt 0 ]; then
     echo "validate-codex-marketplace.py: $failures failed" >&2

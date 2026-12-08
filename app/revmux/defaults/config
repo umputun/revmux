@@ -39,3 +39,9 @@
 # a container that is itself the isolation boundary sets danger-full-access, because codex's own
 # bubblewrap sandbox needs user namespaces and every command fails before it runs without them
 # codex-sandbox = read-only
+
+# let opencode agents load the reviewed repository's own opencode.json and .opencode/, whose plugins
+# and MCP servers then run on this machine and whose agent rules can reopen the tools revmux closes;
+# off, both of opencode's project switches keep it out. Turn it on only for a repository you trust.
+# true or false; an empty value is refused. The flag can only turn it on, never off
+# enable-opencode-project-config = false

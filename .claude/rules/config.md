@@ -48,7 +48,17 @@ config's other keys.
 ### What belongs in the config file
 
 Runtime knobs only: `idle-timeout`, `hard-timeout`, `stagger-delay`, `max-parallel`, `verify-groups`,
-`verify-group-by`, `tasks-dir`, `auto-exit`, `profile`, `codex-sandbox`.
+`verify-group-by`, `tasks-dir`, `auto-exit`, `profile`, `codex-sandbox`, `enable-opencode-project-config`.
+That last one is the only bool, and go-flags refuses a `default:` tag on a bool, so it carries none and its
+zero value is the default.
+A bool knob behaves differently from the others in two ways.
+Its flag can only turn it on — go-flags refuses `=false` on a bool, and the parser is left that way so no
+upstream flag changes meaning — so omitting it leaves a config layer's `true` in force. That is how an
+opt-in meant for one repository would reach a pull request reviewed from it, which is why the skill
+checks the resolved value through `revmux config` before reviewing someone else's code.
+And `checkIniBools` refuses an empty value, `key =` or `key = ""`, under any spelling go-flags resolves
+to the option, before go-flags sees it: go-flags hands an empty INI value to a bool as no argument at
+all, which turns it on.
 The key is the long flag name verbatim, hyphens included — that is what `ini-name` is set to, and it is what
 makes the key guessable from `--help`.
 

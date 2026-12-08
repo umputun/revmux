@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the Codex marketplace, its local plugin manifest, and both skill body sizes."""
+"""Validate the Codex marketplace, its local plugin manifest, and all skill body sizes."""
 
 import json
 from pathlib import Path
@@ -18,6 +18,7 @@ ENTRY_FILES = (
 SKILLS = (
     ROOT / ".claude-plugin" / "skills" / "revmux" / "SKILL.md",
     PLUGIN_ROOT / "skills" / "revmux" / "SKILL.md",
+    ROOT / ".opencode" / "skills" / "revmux" / "SKILL.md",
 )
 # agy loads only the first 24000 bytes of a skill body, so text past that is never seen
 BODY_LIMIT = 23500
