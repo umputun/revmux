@@ -741,7 +741,10 @@ subscription auth; `--preserve-anthropic-api-key` passes it through for key-base
 for `opencode` too, so a headless `opencode/anthropic/…` keyed by it needs `opencode auth login` or that
 flag, which hands the key to the claude agents as well. `CLAUDECODE`
 is always stripped — a `claude` child refuses to start when it believes it is a nested session, which
-is exactly the situation when an agent invokes revmux.
+is exactly the situation when an agent invokes revmux. `claude` agents get `FORCE_PROMPT_CACHING_5M=1`,
+so they write 5-minute prompt cache instead of the 1-hour subscription default, which costs more per write
+and outlives the agent; revmux sets it only when none of `FORCE_PROMPT_CACHING_5M`,
+`CLAUDE_CODE_PROMPT_CACHE_TTL` and `ENABLE_PROMPT_CACHING_1H` is already in its environment.
 
 Agent processes start in their own session, so the terminal never signals them directly; revmux tears
 each process group down itself rather than leaving model CLIs running unsupervised after it exits.

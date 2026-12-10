@@ -257,6 +257,14 @@
                   session
                 </td>
               </tr>
+              <tr>
+                <td>FORCE_PROMPT_CACHING_5M</td>
+                <td class="prose">
+                  set to <code>1</code> for <code>claude</code> agents, so they write 5-minute prompt cache.
+                  Not set when <code>FORCE_PROMPT_CACHING_5M</code>, <code>CLAUDE_CODE_PROMPT_CACHE_TTL</code>
+                  or <code>ENABLE_PROMPT_CACHING_1H</code> is already in the environment
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>

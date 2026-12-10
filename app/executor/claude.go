@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
 	"strings"
 )
 
@@ -33,10 +34,28 @@ func (c *Claude) Run(ctx context.Context, req Request, sink EventSink) (Result, 
 		parse: func(ctx context.Context, r io.Reader) Result {
 			return c.parseStream(ctx, r, sink)
 		},
+		env: promptCacheEnv(),
 	}
 	res, err := c.run(ctx, req, spec)
 	res.RequestedModel = req.Model
 	return res, err
+}
+
+// promptCacheTTLVars are the variables through which a user picks claude's prompt cache TTL. Any one of
+// them set in revmux's own environment is that choice, and promptCacheEnv leaves it alone.
+var promptCacheTTLVars = []string{"FORCE_PROMPT_CACHING_5M", "CLAUDE_CODE_PROMPT_CACHE_TTL", "ENABLE_PROMPT_CACHING_1H"}
+
+// promptCacheEnv makes a claude agent write 5-minute prompt cache instead of the 1-hour cache a
+// subscription defaults to. A review agent re-reads its prefix seconds apart and exits within minutes, so
+// the hour is never used, and a 1-hour write costs 2x base input against 1.25x for a 5-minute one.
+// FORCE_PROMPT_CACHING_5M rather than CLAUDE_CODE_PROMPT_CACHE_TTL=5m because older CLIs read it too.
+func promptCacheEnv() []string {
+	for _, name := range promptCacheTTLVars {
+		if _, ok := os.LookupEnv(name); ok {
+			return nil
+		}
+	}
+	return []string{"FORCE_PROMPT_CACHING_5M=1"}
 }
 
 // NarrationContract asks the model to say what it is doing, and exists because --json-schema
