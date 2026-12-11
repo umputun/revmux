@@ -107,7 +107,8 @@ claude --print --output-format stream-json --verbose
   `sandbox`, `permissions`, `hooks` and `enabledPlugins`, and none of them reach the agent — a project's
   permission denials and Bash sandbox settings included. A setting an operator needs goes in a `claude`
   wrapper first on `PATH` that runs the real binary with `--settings <file>`, with absolute paths for the
-  binary, the file and any helper it names: the wrapper runs with the checkout as its working directory.
+  binary, the file and any helper it names, all outside the checkout under review: the wrapper runs with
+  that checkout as its working directory, and an explicit `--settings` file loads whatever it names.
   A roster entry with a bare `claude` runner therefore gets no model or effort from the skipped layers,
   only from managed settings, a wrapper or the environment. Every shipped profile names both
   explicitly, so shipped reviews are unaffected, and `manifest.json` records requested against actual
