@@ -209,7 +209,10 @@ binary that is plainly installed and the run exits `2`.
 
 `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_CONFIG`,
 `OPENCODE_CONFIG_DIR` and `TMPDIR` are forwarded for the same reason — they decide where the CLIs and
-revmux look for configuration and auth. A relative `OPENCODE_CONFIG` or `OPENCODE_CONFIG_DIR` is made
+revmux look for configuration and auth. The prompt cache TTL variables (`FORCE_PROMPT_CACHING_5M`,
+`CLAUDE_CODE_PROMPT_CACHE_TTL`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H`,
+`ENABLE_PROMPT_CACHING_1H_BEDROCK`) are forwarded too, so a TTL chosen in the calling shell holds on an
+overlay run as it does headless. A relative `OPENCODE_CONFIG` or `OPENCODE_CONFIG_DIR` is made
 absolute against the launch directory first, since the overlay shell may start somewhere else. opencode keeps the credentials `opencode auth login` stores under
 `XDG_DATA_HOME`; a provider key exported only in a shell rc file is not forwarded, so authenticate it
 with `opencode auth login` for overlay runs.
@@ -741,7 +744,12 @@ subscription auth; `--preserve-anthropic-api-key` passes it through for key-base
 for `opencode` too, so a headless `opencode/anthropic/…` keyed by it needs `opencode auth login` or that
 flag, which hands the key to the claude agents as well. `CLAUDECODE`
 is always stripped — a `claude` child refuses to start when it believes it is a nested session, which
-is exactly the situation when an agent invokes revmux.
+is exactly the situation when an agent invokes revmux. `claude` agents get `FORCE_PROMPT_CACHING_5M=1`,
+so they write 5-minute prompt cache instead of the 1-hour subscription default, which costs more per write
+and outlives the agent. It overrides the `promptCacheTtl` and `subagentPromptCacheTtl` settings keys from
+any settings source. revmux sets it only when none of `FORCE_PROMPT_CACHING_5M`,
+`CLAUDE_CODE_PROMPT_CACHE_TTL`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H` and
+`ENABLE_PROMPT_CACHING_1H_BEDROCK` is already in its own environment, so one of those is the opt-out.
 
 Agent processes start in their own session, so the terminal never signals them directly; revmux tears
 each process group down itself rather than leaving model CLIs running unsupervised after it exits.

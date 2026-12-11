@@ -257,6 +257,15 @@ agy plugin install https://github.com/umputun/revmux</pre>
           <code>CLAUDECODE</code> is
           always stripped, since a <code>claude</code> child refuses to start when it thinks it is a nested
           session.
+          <code>claude</code> agents get <code>FORCE_PROMPT_CACHING_5M=1</code>, so they write 5-minute
+          prompt cache rather than the 1-hour cache a subscription defaults to: an agent re-reads its prefix
+          seconds apart and exits within minutes, and a 1-hour write costs 2x base input against 1.25x.
+          The variable also overrides the <code>promptCacheTtl</code> and <code>subagentPromptCacheTtl</code>
+          settings keys, wherever they are set: the reviewed repo's <code>.claude/settings.json</code>, managed
+          settings, or <code>--settings</code> in a <code>claude</code> wrapper. To opt out, put one of
+          <code>FORCE_PROMPT_CACHING_5M</code>, <code>CLAUDE_CODE_PROMPT_CACHE_TTL</code>,
+          <code>CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL</code>, <code>ENABLE_PROMPT_CACHING_1H</code> or
+          <code>ENABLE_PROMPT_CACHING_1H_BEDROCK</code> in revmux's own environment; revmux then sets nothing.
         </p>
         <p>
           <code>claude</code> also runs with <code>--setting-sources project</code>, so your user

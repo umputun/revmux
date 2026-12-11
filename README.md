@@ -118,6 +118,13 @@ skill answers it for any profile and any invocation.
 
 `ANTHROPIC_API_KEY` is stripped from the child environment by default so `claude` uses interactive
 subscription auth; pass `--preserve-anthropic-api-key` if you authenticate by key.
+`claude` agents also get `FORCE_PROMPT_CACHING_5M=1`, so they write 5-minute prompt cache rather than the
+1-hour cache a subscription defaults to: an agent re-reads its prefix seconds apart and exits within minutes,
+and a 1-hour write costs 2x base input against 1.25x. The variable also overrides the `promptCacheTtl` and
+`subagentPromptCacheTtl` settings keys, wherever they are set: the reviewed repo's `.claude/settings.json`,
+managed settings, or `--settings` in a `claude` wrapper. To opt out, put one of `FORCE_PROMPT_CACHING_5M`,
+`CLAUDE_CODE_PROMPT_CACHE_TTL`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H` or
+`ENABLE_PROMPT_CACHING_1H_BEDROCK` in revmux's own environment; revmux then sets nothing.
 `claude` also runs with `--setting-sources project`, so your user `settings.json` is not loaded, and an
 `apiKeyHelper` set there never reaches the agents. Put the helper in the reviewed repo's
 `.claude/settings.json`, or put a `claude` wrapper first on PATH that runs the real binary, by absolute path,

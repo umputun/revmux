@@ -157,6 +157,22 @@ claude --print --output-format stream-json --verbose
   There is no case where passing it through is correct.
 - Strip `ANTHROPIC_API_KEY` by default so the child uses the interactive subscription auth rather than per-token billing.
   Expose a `--preserve-anthropic-api-key` escape hatch for users who authenticate by API key.
+- **Set `FORCE_PROMPT_CACHING_5M=1` for `claude`, through `runSpec.env`, unless the user already chose a
+  TTL.** A subscription defaults to 1-hour prompt cache, and a 1-hour write costs 2x base input against
+  1.25x for 5 minutes. A review agent re-reads its prefix seconds apart and exits within minutes, so the
+  hour is paid for and never used: 1-hour writes were measured at 59% of reviewer input-side cost, and
+  the 5-minute setting cut three Opus reviewers' list cost by 28% in one round.
+  Measured on claude 2.1.340 with `--setting-sources project`: `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`,
+  `FORCE_PROMPT_CACHING_5M=1` and `--settings '{"promptCacheTtl":"5m"}'` each turn every write into
+  `ephemeral_5m_input_tokens`. `FORCE_PROMPT_CACHING_5M=1` beats `CLAUDE_CODE_PROMPT_CACHE_TTL=1h`,
+  and `--settings '{"promptCacheTtl":"1h"}'`, which is why `promptCacheEnv` stays away whenever any of
+  `FORCE_PROMPT_CACHING_5M`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`,
+  `ENABLE_PROMPT_CACHING_1H` or `ENABLE_PROMPT_CACHING_1H_BEDROCK` is set. The force variable is used
+  rather than the TTL one because it predates it. It overrides the `promptCacheTtl` and
+  `subagentPromptCacheTtl` settings keys from every source (the reviewed repo, managed settings, a
+  wrapper's `--settings`); revmux reads no repository, so the opt-out is one of those variables in
+  revmux's own environment. `launch-revmux.sh` forwards all five, or an overlay launch would lose a
+  TTL chosen in the calling shell and get 5 minutes where the same setup headless keeps it.
 - Never pass `--bare`. It forces API-key auth and skips project-instruction discovery,
   which changes billing and strips the project context every lens agent depends on.
 
