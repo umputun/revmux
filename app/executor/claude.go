@@ -43,12 +43,19 @@ func (c *Claude) Run(ctx context.Context, req Request, sink EventSink) (Result, 
 
 // promptCacheTTLVars are the variables through which a user picks claude's prompt cache TTL. Any one of
 // them set in revmux's own environment is that choice, and promptCacheEnv leaves it alone.
-var promptCacheTTLVars = []string{"FORCE_PROMPT_CACHING_5M", "CLAUDE_CODE_PROMPT_CACHE_TTL", "ENABLE_PROMPT_CACHING_1H"}
+var promptCacheTTLVars = []string{
+	"FORCE_PROMPT_CACHING_5M",
+	"CLAUDE_CODE_PROMPT_CACHE_TTL",
+	"CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL",
+	"ENABLE_PROMPT_CACHING_1H",
+	"ENABLE_PROMPT_CACHING_1H_BEDROCK",
+}
 
 // promptCacheEnv makes a claude agent write 5-minute prompt cache instead of the 1-hour cache a
 // subscription defaults to. A review agent re-reads its prefix seconds apart and exits within minutes, so
 // the hour is never used, and a 1-hour write costs 2x base input against 1.25x for a 5-minute one.
-// FORCE_PROMPT_CACHING_5M rather than CLAUDE_CODE_PROMPT_CACHE_TTL=5m because older CLIs read it too.
+// FORCE_PROMPT_CACHING_5M rather than CLAUDE_CODE_PROMPT_CACHE_TTL=5m because older CLIs read it too. It also
+// overrides the promptCacheTtl and subagentPromptCacheTtl settings keys, from any settings source.
 func promptCacheEnv() []string {
 	for _, name := range promptCacheTTLVars {
 		if _, ok := os.LookupEnv(name); ok {

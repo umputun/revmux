@@ -100,7 +100,8 @@ fi
 # kitty @ launch, zellij run) start children from a server or app process whose environment predates
 # the user's shell rc files, so a Homebrew or ~/.local/bin claude is otherwise simply not found and
 # every agent degrades. Forward the caller's own PATH plus the variables that decide where the CLIs
-# and revmux look for their configuration.
+# and revmux look for their configuration, and the prompt cache TTL variables, whose presence is what tells
+# revmux the user chose a TTL and keeps it from forcing 5-minute cache on its claude agents.
 #
 # ANTHROPIC_API_KEY is deliberately NOT forwarded: an `env KEY=VAL` prefix puts the value in the
 # process argv where any `ps` can read it. revmux strips that variable from its children by default
@@ -110,7 +111,9 @@ fi
 # config off. A relative one means a path from here, so it is anchored before the overlay shell changes
 # directory: left relative, it resolves wherever that shell happens to stand.
 ENV_PREFIX=" $(sq "PATH=$PATH")"
-for _name in HOME XDG_CONFIG_HOME XDG_DATA_HOME CLAUDE_CONFIG_DIR CODEX_HOME OPENCODE_CONFIG OPENCODE_CONFIG_DIR TMPDIR; do
+for _name in HOME XDG_CONFIG_HOME XDG_DATA_HOME CLAUDE_CONFIG_DIR CODEX_HOME OPENCODE_CONFIG OPENCODE_CONFIG_DIR TMPDIR \
+    FORCE_PROMPT_CACHING_5M CLAUDE_CODE_PROMPT_CACHE_TTL CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL \
+    ENABLE_PROMPT_CACHING_1H ENABLE_PROMPT_CACHING_1H_BEDROCK; do
     if [ "${!_name+x}" = x ]; then
         _value=${!_name}
         case "$_name" in

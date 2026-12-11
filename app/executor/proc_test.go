@@ -127,13 +127,18 @@ func TestClaude_Run_promptCacheTTL(t *testing.T) {
 			want: []string{"CLAUDE_CODE_PROMPT_CACHE_TTL=1h"}, notWant: []string{"FORCE_PROMPT_CACHING_5M=1"}},
 		{name: "1-hour opt-in kept", set: map[string]string{"ENABLE_PROMPT_CACHING_1H": "1"},
 			want: []string{"ENABLE_PROMPT_CACHING_1H=1"}, notWant: []string{"FORCE_PROMPT_CACHING_5M=1"}},
+		{name: "explicit subagent ttl kept", set: map[string]string{"CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL": "1h"},
+			want: []string{"CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL=1h"}, notWant: []string{"FORCE_PROMPT_CACHING_5M=1"}},
+		{name: "bedrock 1-hour opt-in kept", set: map[string]string{"ENABLE_PROMPT_CACHING_1H_BEDROCK": "1"},
+			want: []string{"ENABLE_PROMPT_CACHING_1H_BEDROCK=1"}, notWant: []string{"FORCE_PROMPT_CACHING_5M=1"}},
 		{name: "own force value kept", set: map[string]string{"FORCE_PROMPT_CACHING_5M": "0"},
 			want: []string{"FORCE_PROMPT_CACHING_5M=0"}, notWant: []string{"FORCE_PROMPT_CACHING_5M=1"}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			for _, name := range []string{"FORCE_PROMPT_CACHING_5M", "CLAUDE_CODE_PROMPT_CACHE_TTL", "ENABLE_PROMPT_CACHING_1H"} {
+			for _, name := range []string{"FORCE_PROMPT_CACHING_5M", "CLAUDE_CODE_PROMPT_CACHE_TTL",
+				"CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "ENABLE_PROMPT_CACHING_1H", "ENABLE_PROMPT_CACHING_1H_BEDROCK"} {
 				t.Setenv(name, "") // restores the caller's value after the test
 				require.NoError(t, os.Unsetenv(name))
 			}
