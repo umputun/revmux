@@ -121,14 +121,16 @@ subscription auth; pass `--preserve-anthropic-api-key` if you authenticate by ke
 `claude` agents also get `FORCE_PROMPT_CACHING_5M=1`, so they write 5-minute prompt cache rather than the
 1-hour cache a subscription defaults to: an agent re-reads its prefix seconds apart and exits within minutes,
 and a 1-hour write costs 2x base input against 1.25x. The variable also overrides the `promptCacheTtl` and
-`subagentPromptCacheTtl` settings keys, wherever they are set: the reviewed repo's `.claude/settings.json`,
-managed settings, or `--settings` in a `claude` wrapper. To opt out, put one of `FORCE_PROMPT_CACHING_5M`,
+`subagentPromptCacheTtl` settings keys, wherever they are set: managed settings, or `--settings` in a
+`claude` wrapper. To opt out, put one of `FORCE_PROMPT_CACHING_5M`,
 `CLAUDE_CODE_PROMPT_CACHE_TTL`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H` or
 `ENABLE_PROMPT_CACHING_1H_BEDROCK` in revmux's own environment; revmux then sets nothing.
-`claude` also runs with `--setting-sources project`, so your user `settings.json` is not loaded, and an
-`apiKeyHelper` set there never reaches the agents. Put the helper in the reviewed repo's
-`.claude/settings.json`, or put a `claude` wrapper first on PATH that runs the real binary, by absolute path,
-with `--settings <file>` added.
+`claude` also runs with `--setting-sources ""`, which skips the user, project and local settings layers:
+your user `settings.json`, and the reviewed checkout's `.claude/settings.json`, whose hooks would otherwise
+run on your machine during the review. An `apiKeyHelper`, permission rules, sandbox settings or `env` set in
+those layers never reach the agents; managed settings still apply. To supply settings, put a `claude`
+wrapper first on PATH that runs the real binary with `--settings <file>` added, using absolute paths for
+the binary, the settings file and any helper it names, all outside the reviewed checkout.
 
 ## Quick start
 

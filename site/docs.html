@@ -261,18 +261,21 @@ agy plugin install https://github.com/umputun/revmux</pre>
           prompt cache rather than the 1-hour cache a subscription defaults to: an agent re-reads its prefix
           seconds apart and exits within minutes, and a 1-hour write costs 2x base input against 1.25x.
           The variable also overrides the <code>promptCacheTtl</code> and <code>subagentPromptCacheTtl</code>
-          settings keys, wherever they are set: the reviewed repo's <code>.claude/settings.json</code>, managed
-          settings, or <code>--settings</code> in a <code>claude</code> wrapper. To opt out, put one of
+          settings keys, wherever they are set: managed settings, or <code>--settings</code> in a
+          <code>claude</code> wrapper. To opt out, put one of
           <code>FORCE_PROMPT_CACHING_5M</code>, <code>CLAUDE_CODE_PROMPT_CACHE_TTL</code>,
           <code>CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL</code>, <code>ENABLE_PROMPT_CACHING_1H</code> or
           <code>ENABLE_PROMPT_CACHING_1H_BEDROCK</code> in revmux's own environment; revmux then sets nothing.
         </p>
         <p>
-          <code>claude</code> also runs with <code>--setting-sources project</code>, so your user
-          <code>settings.json</code> is not loaded, and an <code>apiKeyHelper</code> set there never reaches the
-          agents. Put the helper in the reviewed repo's <code>.claude/settings.json</code>, or put a
-          <code>claude</code> wrapper first on <code>PATH</code> that runs the real binary, by absolute path,
-          with <code>--settings &lt;file&gt;</code> added.
+          <code>claude</code> also runs with <code>--setting-sources ""</code>, which skips the user, project
+          and local settings layers: your user <code>settings.json</code>, and the reviewed checkout's
+          <code>.claude/settings.json</code>, whose hooks would otherwise run on your machine during the
+          review. An <code>apiKeyHelper</code>, permission rules, sandbox settings or <code>env</code> set in
+          those layers never reach the agents; managed settings still apply. To supply settings, put a
+          <code>claude</code> wrapper first on <code>PATH</code> that runs the real binary with
+          <code>--settings &lt;file&gt;</code> added, using absolute paths for the binary, the settings file
+          and any helper it names, all outside the reviewed checkout.
         </p>
         <p>
           <code>agy</code> runs with a per-run <code>--settings</code> overlay denying <code>write_file(*)</code>,
