@@ -86,10 +86,12 @@ func NarrationContract(schema json.RawMessage) string {
 }
 
 // args builds the invocation. The three context-trimming flags — the --tools allowlist,
-// --strict-mcp-config with no --mcp-config, and --setting-sources project — cut what a reviewer
-// carries before it reads anything, and they reach only this child. --tools is variadic, so it must
-// be one argv element or a later positional is swallowed; it also drops Edit and Write, which is why
-// no --disallowedTools follows, and Task, so a reviewer cannot fan out into subagents of its own.
+// --strict-mcp-config with no --mcp-config, and an empty --setting-sources — cut what a reviewer
+// carries before it reads anything, and they reach only this child. The empty selection also skips
+// the project layer, so hooks in the reviewed checkout's .claude/settings.json do not run.
+// --tools is variadic, so it must be one argv element or a later positional is swallowed; it also
+// drops Edit and Write, which is why no --disallowedTools follows, and Task, so a reviewer cannot
+// fan out into subagents of its own.
 // The numbers and what the child stops inheriting are in .claude/rules/executor.md.
 // --include-partial-messages is there for the idle watchdog rather than for
 // anything revmux decodes: without it the whole StructuredOutput tool call arrives as one line written
@@ -104,7 +106,7 @@ func (c *Claude) args(req Request) []string {
 		"--permission-mode", "auto",
 		"--tools=Bash,Read,Grep,Glob,WebFetch,WebSearch",
 		"--strict-mcp-config",
-		"--setting-sources", "project",
+		"--setting-sources", "",
 		"--disable-slash-commands",
 		"--no-session-persistence",
 		"--include-partial-messages",

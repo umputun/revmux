@@ -61,7 +61,7 @@ claude --print --output-format stream-json --verbose
        --permission-mode auto
        --tools=Bash,Read,Grep,Glob,WebFetch,WebSearch
        --strict-mcp-config
-       --setting-sources project
+       --setting-sources ""
        --disable-slash-commands
        --no-session-persistence
        --include-partial-messages
@@ -81,26 +81,38 @@ claude --print --output-format stream-json --verbose
   `--tools` filters the built-in tool set down to the six a reviewer uses.
   `--strict-mcp-config` with **no** `--mcp-config` drops every MCP server the user configured, along
   with the connect time each agent spent on them; no shipped prompt names an MCP tool.
-  `--setting-sources project` drops the user and local `settings.json` layers.
+  `--setting-sources ""` skips the user, local and project `settings.json` layers; the project one,
+  under `--workdir`, is the checkout under review. Managed settings and `--settings` still apply.
+  **That last one is a security boundary, not a trim.** With `project` selected, a PR that adds
+  `.claude/settings.json` with a hook ran that hook on the reviewer's machine: measured on 2.1.162 and
+  2.1.345, a `SessionStart` and a `UserPromptSubmit` hook in a never-trusted `/tmp` repo each touched a
+  marker under `--print`, with no trust dialog in the way. With the empty selection neither ran, OAuth
+  still authenticated, and the agent still read the checkout.
   **How much each saves is a property of the config, not of the flag**, so do not carry a per-flag
   breakdown here — on a config with no MCP servers the middle one saves nothing at all.
   One headline number, reproducible: 54,814 prompt tokens to 38,322 on the revmux tree, this machine's
-  config, claude 2.1.260, 2026-09-04.
+  config, claude 2.1.260, 2026-09-04, measured with `--setting-sources project`.
   **`--setting-sources` does less than its name suggests**: it selects `settings.json` layers, and a
   `CLAUDE.md` is a memory file rather than a setting, so the agent still loads both the project and the
   user one. That is most of what remains after the trim.
   **`--tools` is variadic, so it must be passed as one argv element.** `--tools A,B` followed by a
   positional swallows the positional; revmux sends the prompt on stdin, so nothing is exposed today,
-  and the `=` form is what keeps it that way. `--setting-sources` takes a single value and needs none.
+  and the `=` form is what keeps it that way. `--setting-sources` takes a single value and needs none:
+  the empty string is its own argv element, which 2.1.162 accepts.
   **The floor this sets is claude 2.1.162.** Below it, `Grep` and `Glob` named in `--tools` are silently
   ignored on native builds, so a reviewer runs without them and nothing reports it. An unrecognised flag
   is the loud case instead — exit 1 before any model call, which degrades through the normal path.
-- **`--setting-sources project` also decides what the child stops inheriting, and that is the part someone
-  debugging a reviewer needs.** The user layer carries `model`, `effortLevel`, `env`, `sandbox`,
-  `permissions`, `hooks` and `enabledPlugins`, and none of them reach the agent now.
-  A roster entry with a bare `claude` runner therefore gets the CLI's own default model and effort
-  rather than the user's saved ones. Every shipped profile names both explicitly, so shipped reviews are
-  unaffected, and `manifest.json` records requested against actual either way.
+- **The empty `--setting-sources` also decides what the child stops inheriting, and that is the part
+  someone debugging a reviewer needs.** The user and project layers carry `model`, `effortLevel`, `env`,
+  `sandbox`, `permissions`, `hooks` and `enabledPlugins`, and none of them reach the agent — a project's
+  permission denials and Bash sandbox settings included. A setting an operator needs goes in a `claude`
+  wrapper first on `PATH` that runs the real binary with `--settings <file>`, with absolute paths for the
+  binary, the file and any helper it names, all outside the checkout under review: the wrapper runs with
+  that checkout as its working directory, and an explicit `--settings` file loads whatever it names.
+  A roster entry with a bare `claude` runner therefore gets no model or effort from the skipped layers,
+  only from managed settings, a wrapper or the environment. Every shipped profile names both
+  explicitly, so shipped reviews are unaffected, and `manifest.json` records requested against actual
+  either way.
   **`env` is the exception, and which way it falls depends on how revmux was launched.** The flag drops
   the user layer's `env` *block*, but a variable already in revmux's own process environment is
   inherited: `proc.childEnv` passes everything through but `CLAUDECODE` and, unless
@@ -112,8 +124,10 @@ claude --print --output-format stream-json --verbose
   with an explicit variable list, from a backend whose environment predates the user's shell.
   A maintainer reading an unexpected `actual_model` in `manifest.json` needs that split; the flag alone
   does not explain it.
-  **`apiKeyHelper` has no such route** — it is a settings key rather than a variable, so the user layer's
-  copy is dropped on both paths. A setup whose headless authentication lives only there loses it.
+  **`apiKeyHelper` has no such route** — it is a settings key rather than a variable, so a copy in a
+  skipped layer is dropped on both paths. The wrapper above is the route: with the empty selection, a
+  helper named in a `--settings` file ran and the stream reported `apiKeySource: apiKeyHelper`, measured
+  on 2.1.162 and 2.1.345.
 - The allowlist is what removes the edit tools from the agent's context — revmux never modifies source —
   and it removes `Task`, so a reviewer cannot fan out into subagents of its own.
   There is no `--disallowedTools`: naming `Edit,Write` in a denylist beside an allowlist that omits them
@@ -169,8 +183,8 @@ claude --print --output-format stream-json --verbose
   `FORCE_PROMPT_CACHING_5M`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`,
   `ENABLE_PROMPT_CACHING_1H` or `ENABLE_PROMPT_CACHING_1H_BEDROCK` is set. The force variable is used
   rather than the TTL one because it predates it. It overrides the `promptCacheTtl` and
-  `subagentPromptCacheTtl` settings keys from every source (the reviewed repo, managed settings, a
-  wrapper's `--settings`); revmux reads no repository, so the opt-out is one of those variables in
+  `subagentPromptCacheTtl` settings keys from every source still loaded (managed settings, a wrapper's
+  `--settings`); revmux reads no repository, so the opt-out is one of those variables in
   revmux's own environment. `launch-revmux.sh` forwards all five, or an overlay launch would lose a
   TTL chosen in the calling shell and get 5 minutes where the same setup headless keeps it.
 - Never pass `--bare`. It forces API-key auth and skips project-instruction discovery,

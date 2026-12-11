@@ -104,7 +104,7 @@ func TestClaude_args(t *testing.T) {
 		"--permission-mode", "auto",
 		"--tools=Bash,Read,Grep,Glob,WebFetch,WebSearch",
 		"--strict-mcp-config",
-		"--setting-sources", "project",
+		"--setting-sources", "",
 		"--disable-slash-commands",
 		"--no-session-persistence",
 		"--include-partial-messages",
