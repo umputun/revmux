@@ -36,18 +36,23 @@ Whether the PR is in this repository or another decides how it is fetched, and n
 
 ## 2. Fetch it into a worktree
 
-**Same repository** — fetch the head into a temp branch and add a worktree for it. Both are temporary
-and both are removed in step 5:
+**Same repository** — fetch the head into a temp branch, refresh the base with it, and add a worktree
+for the head. The branch and the worktree are temporary and both are removed in step 5:
 
 ```bash
 wt="${TMPDIR:-/tmp}/revmux-pr-<n>"
-git fetch origin pull/<n>/head:revmux-pr-<n>
+git fetch origin pull/<n>/head:revmux-pr-<n> +refs/heads/<baseRefName>:refs/remotes/origin/<baseRefName>
 git worktree add "$wt" revmux-pr-<n>
 workdir=$(git -C "$wt" rev-parse --show-toplevel)
 ```
 
 Outside the repository on purpose: nothing is added to the user's tree, so no `.gitignore` entry has to
 exist for the review to leave no trace.
+
+Nothing else refreshes `origin/<baseRefName>`, and a stale one puts the merge base before the PR's
+real fork point, so the diff carries base commits as the PR's own. The destination is explicit because a
+bare `<baseRefName>` updates it only through the configured fetch refspec, which a single-branch checkout
+narrows, and the `+` because without it a rewritten base fails the whole fetch.
 
 **A different repository** — never fetch a foreign PR into the user's own repository. Clone it to
 scratch and check the head out there under the same branch name, so every step below is unchanged:
@@ -156,9 +161,9 @@ nothing in this flow writes to it — look at what is there before forcing past 
 ## 6. Re-reviewing after the author pushes
 
 Step 5 removed both the branch and the worktree, so a second round repeats step 2 verbatim: fetch the
-head again, add the worktree again, recompute `merge_base` — the base moves too. Then a new round on the
-**same** task, prepared by section 4 and launched by section 3, with its own `scope.md` naming the new
-commits and the range they land in.
+head and the base again, add the worktree again, recompute `merge_base` — the base moves too. Then a new
+round on the **same** task, prepared by section 4 and launched by section 3, with its own `scope.md` naming
+the new commits and the range they land in.
 
 **The loop is not available for a pull request.** It commits, and a fetched PR branch is somebody
 else's — `loop.md` refuses it and offers a single re-review round instead. That is the right answer
