@@ -139,8 +139,8 @@ func (pr *progress) findingLine(rep finding.Report) string {
 	return fmt.Sprintf("%d findings: %s", len(rep.Findings), strings.Join(parts, ", "))
 }
 
-// line renders one event. Every EventKind needs a case here and in the TUI, or it is invisible in
-// one of the two renderers.
+// line renders one event. Every EventKind needs a case here, in the TUI and in app/web, or it is
+// invisible in one of the three renderers.
 func (pr *progress) line(ev pipeline.Event) string {
 	var what string
 	switch ev.Kind {

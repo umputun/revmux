@@ -32,6 +32,9 @@
 # close the terminal UI this long after the report arrives; 0 never closes it
 # auto-exit = 0s
 
+# stop `revmux web` this long after the review ended with no page open
+# web-idle = 5m
+
 # profile naming the roster to run
 # profile = comprehensive
 

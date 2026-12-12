@@ -33,6 +33,7 @@ type inputLimits struct {
 type inputSnapshotter struct {
 	limits inputLimits
 	used   int64
+	within string // when set, a file resolving outside this directory is named and not read
 }
 
 type inputFile struct {
@@ -47,6 +48,15 @@ type contextWalk struct {
 	limited bool
 }
 
+func newInputSnapshotter() *inputSnapshotter {
+	return &inputSnapshotter{limits: inputLimits{
+		fileBytes: inputFileLimit, totalBytes: inputTotalLimit,
+		contexts: inputCountLimit, entries: inputEntryLimit,
+	}}
+}
+
+// load returns the round's inputs in tab order. A context file is named by its path, so one called
+// goal does not share a name with the goal.
 func (s *inputSnapshotter) load(rc reviewContext) []ui.InputDocument {
 	docs := make([]ui.InputDocument, 0, 3)
 	docs = append(docs,
@@ -54,7 +64,14 @@ func (s *inputSnapshotter) load(rc reviewContext) []ui.InputDocument {
 	docs = append(docs, s.optional(inputFile{label: "goal", relative: filepath.Join(task.InputDir, task.GoalFile),
 		path: s.inputPath(rc, task.GoalFile, rc.Goal)})...)
 	docs = append(docs, s.optional(s.profileFile(rc))...)
-	return append(docs, s.context(rc.Context)...)
+	for i := range docs {
+		docs[i].Name = docs[i].Label
+	}
+	for _, doc := range s.context(rc.Context) {
+		doc.Name = doc.Path
+		docs = append(docs, doc)
+	}
+	return docs
 }
 
 // profileFile labels the profile tab by where the bytes actually came from. Under the project fallback
@@ -252,6 +269,10 @@ func (s *inputSnapshotter) file(file inputFile) ui.InputDocument {
 	}
 	if !info.Mode().IsRegular() {
 		doc.Notice = "not a regular file"
+		return doc
+	}
+	if s.within != "" && task.CheckContained(s.within, file.path) != nil {
+		doc.Notice = "a link to a file outside the round, not shown"
 		return doc
 	}
 	if info.Size() == 0 {

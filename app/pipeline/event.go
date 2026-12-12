@@ -11,8 +11,8 @@ import (
 // complete record.
 const eventBuffer = 256
 
-// EventKind names what an Event reports. A new kind needs a case in app/revmux/progress.go and in the
-// TUI, or it is silently invisible in one of the two renderers.
+// EventKind names what an Event reports. A new kind needs a case in app/revmux/progress.go, in the TUI
+// and in app/web, or it is silently invisible in one of the three renderers.
 type EventKind string
 
 // Event kinds. There is deliberately no pipeline-complete kind: completion must not be droppable, so
@@ -82,9 +82,11 @@ type LaunchPrompt struct {
 	Source  string `json:"source,omitempty"`
 }
 
-// LaunchAgent is one roster entry as it will run.
+// LaunchAgent is one roster entry as it will run. Color is the resolved prompt.AgentSpec.Color, recorded
+// so a reader of events.jsonl alone shows the agent in the color the live renderers gave it.
 type LaunchAgent struct {
 	Name   string   `json:"name"`
 	Runner string   `json:"runner"`
 	Lenses []string `json:"lenses"`
+	Color  string   `json:"color,omitempty"`
 }

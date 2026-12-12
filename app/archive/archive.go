@@ -26,57 +26,15 @@ type Archive struct {
 }
 
 // New opens the round <TasksDir>/<Task>/<Run> and claims it by creating manifest.json exclusively, so a
-// round that has already run is refused rather than overwritten. It walks down from the tasks root as
-// nested os.Roots, so every hop is contained by the one above it. Nothing on the way is created.
+// round that has already run is refused rather than overwritten.
 func New(opts task.Round) (*Archive, error) {
-	if opts.TasksDir == "" {
-		return nil, errors.New("tasks directory is empty")
-	}
-	if err := task.CheckName("--task", opts.Task); err != nil {
-		return nil, fmt.Errorf("open archive: %w", err)
-	}
-	if err := task.CheckRoundName("--run", opts.Run); err != nil {
-		return nil, fmt.Errorf("open archive: %w", err)
-	}
-
-	tasks, err := filepath.Abs(opts.TasksDir)
+	root, dir, err := openRound(opts)
 	if err != nil {
-		return nil, fmt.Errorf("resolve tasks directory %q: %w", opts.TasksDir, err)
-	}
-	tasksRoot, err := os.OpenRoot(tasks)
-	if err != nil {
-		return nil, fmt.Errorf("open tasks directory %s: %w", tasks, err)
-	}
-	defer tasksRoot.Close() // only the round's own handle outlives New
-
-	// opened, never created. Opening also resolves a task legitimately reached through a relative symlink
-	// inside the tasks root, which a MkdirAll on the same name would refuse outright.
-	taskPath := filepath.Join(tasks, opts.Task)
-	taskRoot, err := tasksRoot.OpenRoot(opts.Task)
-	if err != nil {
-		return nil, fmt.Errorf("open task directory %s inside the tasks root %s: %w", taskPath, tasks, err)
-	}
-	defer taskRoot.Close() // same, it only carries the walk down
-
-	dir := filepath.Join(taskPath, opts.Run)
-	if entryErr := checkRoundEntry(taskRoot, opts.Run, dir); entryErr != nil {
-		return nil, entryErr
-	}
-	root, err := taskRoot.OpenRoot(opts.Run)
-	if err != nil {
-		return nil, fmt.Errorf("open round directory %s: %w", dir, err)
-	}
-	if err = checkHandle(taskRoot, root, opts.Run, dir); err != nil {
-		root.Close() //nolint:gosec // the handle is being refused, and nothing was ever written through it
-		return nil, err
-	}
-	if err = requireInput(root, dir); err != nil {
-		root.Close() //nolint:gosec // same, the round is unusable and the error names why
 		return nil, err
 	}
 	marker, err := claimRound(root, dir)
 	if err != nil {
-		root.Close() //nolint:gosec // same, and the round this refused keeps every artifact it had
+		root.Close() //nolint:gosec // the round is refused, and it keeps every artifact it had
 		return nil, err
 	}
 	return &Archive{dir: dir, root: root, marker: marker}, nil
@@ -132,6 +90,57 @@ func (a *Archive) resolve(name string) (string, error) {
 		return "", fmt.Errorf("artifact %q escapes the round directory", name)
 	}
 	return clean, nil
+}
+
+// openRound walks from the tasks root down to a round the caller filled and returns a handle on it with
+// its path. Every hop is an os.Root contained by the one above it, and nothing on the way is created.
+func openRound(opts task.Round) (root *os.Root, dir string, err error) {
+	if opts.TasksDir == "" {
+		return nil, "", errors.New("tasks directory is empty")
+	}
+	if err = task.CheckName("--task", opts.Task); err != nil {
+		return nil, "", fmt.Errorf("open archive: %w", err)
+	}
+	if err = task.CheckRoundName("--run", opts.Run); err != nil {
+		return nil, "", fmt.Errorf("open archive: %w", err)
+	}
+
+	tasks, err := filepath.Abs(opts.TasksDir)
+	if err != nil {
+		return nil, "", fmt.Errorf("resolve tasks directory %q: %w", opts.TasksDir, err)
+	}
+	tasksRoot, err := os.OpenRoot(tasks)
+	if err != nil {
+		return nil, "", fmt.Errorf("open tasks directory %s: %w", tasks, err)
+	}
+	defer tasksRoot.Close() // only the round's own handle outlives this call
+
+	// opened, never created. Opening also resolves a task legitimately reached through a relative symlink
+	// inside the tasks root, which a MkdirAll on the same name would refuse outright.
+	taskPath := filepath.Join(tasks, opts.Task)
+	taskRoot, err := tasksRoot.OpenRoot(opts.Task)
+	if err != nil {
+		return nil, "", fmt.Errorf("open task directory %s inside the tasks root %s: %w", taskPath, tasks, err)
+	}
+	defer taskRoot.Close() // same, it only carries the walk down
+
+	dir = filepath.Join(taskPath, opts.Run)
+	if entryErr := checkRoundEntry(taskRoot, opts.Run, dir); entryErr != nil {
+		return nil, "", entryErr
+	}
+	root, err = taskRoot.OpenRoot(opts.Run)
+	if err != nil {
+		return nil, "", fmt.Errorf("open round directory %s: %w", dir, err)
+	}
+	if err = checkHandle(taskRoot, root, opts.Run, dir); err != nil {
+		root.Close() //nolint:gosec // the handle is being refused, and nothing was ever written through it
+		return nil, "", err
+	}
+	if err = requireInput(root, dir); err != nil {
+		root.Close() //nolint:gosec // same, the round is unusable and the error names why
+		return nil, "", err
+	}
+	return root, dir, nil
 }
 
 // checkRoundEntry reads the round entry under the task directory and refuses a symlink. Containment

@@ -4,7 +4,7 @@
 background, relaying milestones, overlay mode (backends, overrides, auto-exit, recovering a report), exit
 codes, choosing a profile (with the word mapping), lenses, stages, filtering, where paths resolve,
 `.revmux/` as executable trust, a branch that edits its own review rules, config precedence, `revmux
-config`, `new`, `init`, `stats`, `cleanup`, environment, the flag list.
+config`, `new`, `init`, `stats`, `cleanup`, `web`, environment, the flag list.
 
 ## The shape of a call
 
@@ -18,8 +18,8 @@ creates the round and reports the paths to fill; the review reads what was writt
 nothing. See `task-dir.md`.
 
 Four more subcommands take no round at all — `revmux config`, `revmux stats`, `revmux init` and
-`revmux cleanup`. Each prints JSON on stdout, runs no pipeline and exits before one exists; all four are
-covered below.
+`revmux cleanup`. Each prints JSON on stdout, runs no pipeline and exits before one exists. `revmux web`
+takes a round that exists, prints its address and keeps serving. All are covered below.
 
 ## Preflight arguments
 
@@ -278,7 +278,8 @@ which of these it was.
 
 The subcommands use `2` for their own tool errors and can never exit `1`, since none of them produces a
 report: a `revmux stats --task` naming no task under the tasks root, a tasks root or task directory that
-will not read, and an unwritable `./.revmux/` under `revmux init`.
+will not read, and an unwritable `./.revmux/` under `revmux init`. `revmux web` exits `0` when it is
+interrupted too, since that is how a viewer normally ends.
 
 ## Choosing a profile
 
@@ -714,6 +715,34 @@ check has passed it loses that round. Don't run cleanup against a task a review 
 What to remove is decided from `revmux stats`. There is no age threshold, no size cap and no all-tasks
 form: the decision is the user's, one task per call.
 
+## `revmux web` — one round as a local web page
+
+```bash
+revmux web --task pr-123 --run 01-initial --tasks-dir /repo/.revmux/tasks
+```
+
+```json
+{"url": "http://127.0.0.1:53127/K7Q2M5XJ4TWN6RBZC3HVDYPA5E/"}
+```
+
+Shows what each agent is doing, the log, the round's inputs, and the findings once the report is in. An open
+page follows a running review by itself, and a finished round opens the same way.
+
+- **It keeps serving after it prints the address**, so run it in the background and read the address from its
+  output. It is a process of its own: stopping it never touches the review.
+- **It must name the round the review uses**: the same `--task` and `--run`, the tasks root as an absolute
+  path, and the same `--config-dir` when the session passes one. `revmux new` has to have created the round;
+  the review may start after the viewer.
+- **The address is private to the user.** It carries a random key and answers on this machine alone. Do not
+  write it to a shared temp file, a ticket or a commit.
+- **The link stops working `--web-idle` after the review ended or a page last asked for an update**, whichever
+  is later, `5m` by default. An open page keeps asking, so it stays up. Before the review starts the limit is
+  ten minutes instead. The same command opens the round again, at a new address.
+- It exits `0` when its time is up and when it is interrupted, and `2` with nothing on stdout when it could
+  not start: an unknown task or round, or a `--web-idle` of zero or less.
+
+The page only reads. It cannot stop or change a review.
+
 ## Environment
 
 revmux drives the model CLIs as subprocesses, so each one a run names must already be installed and
@@ -785,6 +814,7 @@ These also read from the config file, under the same name as the flag:
 | `--verify-group-by=<k>` | `verify-group-by` | `dir` | key verifier groups by directory or by the agent that raised the finding (`source`) |
 | `--tasks-dir=<dir>` | `tasks-dir` | `./.revmux/tasks` | root directory holding task directories |
 | `--auto-exit=<d>` | `auto-exit` | `0s` | close the TUI this long after the report arrives; `0` waits for the reader to quit with `q` or `ctrl+c` |
+| `--web-idle=<d>` | `web-idle` | `5m` | stop the web viewer this long after the review ended with no page open; zero or less is refused |
 | `--codex-sandbox=<mode>` | `codex-sandbox` | `read-only` | sandbox codex agents run their commands under: `read-only`, `workspace-write` or `danger-full-access`. `danger-full-access` is for a container that is itself the isolation boundary, where codex's own bubblewrap sandbox cannot start |
 | `--profile=<name>` | `profile` | `comprehensive` | profile naming the roster to run |
 

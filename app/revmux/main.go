@@ -90,42 +90,8 @@ func main() {
 }
 
 func run(o runOpts) int {
-	switch {
-	case o.opts.Version:
-		info, _ := debug.ReadBuildInfo()
-		if err := printVersion(o.stdout, buildVersion(revision, info)); err != nil {
-			return o.fail(err)
-		}
-		return 0
-	// --init is the flag spelling of `revmux init` and shares its implementation: two materializations of
-	// one tree would drift, and the one that drifted would be the one nobody re-read
-	case o.opts.Init || o.opts.showInit:
-		if err := o.writeInitPaths(); err != nil {
-			return o.fail(err)
-		}
-		return 0
-	case o.opts.DumpDefaults != "":
-		if err := o.opts.dumpDefaults(o.stderr); err != nil {
-			return o.fail(err)
-		}
-		return 0
-	case o.opts.showConfig:
-		if err := o.writeCatalog(); err != nil {
-			return o.fail(err)
-		}
-		return 0
-	case o.opts.showNew:
-		if err := o.writeTaskPaths(); err != nil {
-			return o.fail(err)
-		}
-		return 0
-	case o.opts.showStats:
-		if err := o.writeStats(); err != nil {
-			return o.fail(err)
-		}
-		return 0
-	case o.opts.showCleanup:
-		if err := o.writeCleanup(); err != nil {
+	if cmd := o.command(); cmd != nil {
+		if err := cmd(); err != nil {
 			return o.fail(err)
 		}
 		return 0
@@ -153,6 +119,38 @@ func run(o runOpts) int {
 		return o.fail(err)
 	}
 	return rep.ExitCode()
+}
+
+// command is what the invocation asked for instead of a review, nil when it asked for a review.
+func (o runOpts) command() func() error {
+	switch {
+	case o.opts.Version:
+		return func() error {
+			info, _ := debug.ReadBuildInfo()
+			return printVersion(o.stdout, buildVersion(revision, info))
+		}
+	// --init is the flag spelling of `revmux init` and shares its implementation: two materializations of
+	// one tree would drift, and the one that drifted would be the one nobody re-read
+	case o.opts.Init || o.opts.showInit:
+		return o.writeInitPaths
+	case o.opts.DumpDefaults != "":
+		return func() error { return o.opts.dumpDefaults(o.stderr) }
+	case o.opts.showConfig:
+		return o.writeCatalog
+	case o.opts.showNew:
+		return o.writeTaskPaths
+	case o.opts.showStats:
+		return o.writeStats
+	case o.opts.showCleanup:
+		return o.writeCleanup
+	case o.opts.showWeb:
+		return func() error {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			return o.serveWeb(ctx)
+		}
+	}
+	return nil
 }
 
 // writeCatalog prints the resolved configuration as JSON, one of the carve-outs in "stdout belongs to
@@ -385,10 +383,7 @@ func (o runOpts) inputDocuments(rc reviewContext) []ui.InputDocument {
 	if o.snapshot != nil {
 		return o.snapshot(rc)
 	}
-	return (&inputSnapshotter{limits: inputLimits{
-		fileBytes: inputFileLimit, totalBytes: inputTotalLimit,
-		contexts: inputCountLimit, entries: inputEntryLimit,
-	}}).load(rc)
+	return newInputSnapshotter().load(rc)
 }
 
 // finish hands the report to the findings browser and waits for the reader to close it. A failed run has

@@ -113,6 +113,8 @@ do not add a terminal or a real process to the test.
 ### Determinism
 
 - No `time.Now()` directly in code under test; inject a clock so timeout and throttle windows are deterministic.
+  Code whose timing is tested inside a `testing/synctest` bubble may call it, since the bubble's clock is
+  already fake: `app/web` does.
 - No wall-clock sleeps to "wait for" concurrency. Synchronize explicitly.
 - Result ordering must be deterministic regardless of which agent finishes first, and there should be a test that says so.
 - Race detector is on by default in `make test`; a test that only passes without `-race` is a broken test.

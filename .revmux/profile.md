@@ -4,8 +4,9 @@
 
 A standalone Go CLI, personal tooling, one maintainer. It spawns and supervises parallel `claude
 --print` and `codex exec` subprocesses, merges what they report, and returns findings as JSON on
-stdout. No server, no network service, no daemon, no user data, no persistence beyond the run
-archive under `.revmux/tasks/`.
+stdout. A review opens no port and leaves no daemon, and nothing persists beyond the run archive
+under `.revmux/tasks/`. `revmux web` is the one server: started by hand for one round, on loopback
+only, read only, and it stops by itself.
 
 It is driven by a caller model rather than typed by a person, so its output shape and its
 configuration are machine-readable by design.
@@ -32,9 +33,10 @@ Concrete, in rough order of how much it costs:
 ## Blast radius
 
 One maintainer, one machine. A crash costs one review, which is re-run. Nothing here is a security
-boundary in the usual sense and no untrusted input reaches it, except a `.revmux/` checked into a
-repository under review — which is executable configuration and is treated as such in the skill,
-not in the binary.
+boundary in the usual sense, with two exceptions. A `.revmux/` checked into a repository under review
+is executable configuration, and is treated as such in the skill, not in the binary. `revmux web`
+shows model text and quoted code, which may come from a stranger's change, so on that page it must
+stay text; `.claude/rules/web.md` lists what protects it.
 
 What actually costs is a wrong review believed, or an archive that cannot be audited afterwards.
 Weigh findings against those two, not against uptime.
@@ -42,9 +44,9 @@ Weigh findings against those two, not against uptime.
 ## Where the project's rules live
 
 `CLAUDE.md` at the repo root is the authority, and `.claude/rules/*.md` carry the per-subsystem
-detail — `executor.md`, `pipeline.md`, `prompts.md`, `tui.md`, `config.md`, `testing.md`, each
-scoped by `paths:` front matter. `CLAUDE.md` also holds a long keep-in-sync list naming every place
-a flag, profile, lens, roster key or schema change must land.
+detail — `executor.md`, `pipeline.md`, `prompts.md`, `tui.md`, `web.md`, `config.md`,
+`testing.md`, each scoped by `paths:` front matter. `CLAUDE.md` also holds a long keep-in-sync
+list naming every place a flag, profile, lens, roster key or schema change must land.
 
 **A deviation from a documented rule there is always worth reporting**, including a change that
 lands in one of the keep-in-sync sites and not the others.

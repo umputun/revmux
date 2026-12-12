@@ -1,0 +1,5 @@
+{{template "poller" .}}
+{{template "top" .}}
+{{template "board" .}}
+{{if .Tabs}}{{template "tabs" .}}{{end}}
+{{if .Entries}}<ol hx-swap-oob="beforeend:#log">{{template "entries" .}}</ol>{{end}}

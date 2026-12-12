@@ -101,14 +101,34 @@ func TestPipeline_Run_launch(t *testing.T) {
 			{Name: stageVerify, Skipped: true, Layer: prompt.LayerEmbedded},
 		},
 		Agents: []LaunchAgent{
-			{Name: "bugs", Runner: "codex/gpt-5.6-sol:high", Lenses: []string{"bugs"}},
-			{Name: "impl", Runner: "codex/gpt-5.6-sol:high", Lenses: []string{"impl"}},
+			{Name: "bugs", Runner: "codex/gpt-5.6-sol:high", Lenses: []string{"bugs"}, Color: "6"},
+			{Name: "impl", Runner: "codex/gpt-5.6-sol:high", Lenses: []string{"impl"}, Color: "2"},
 		},
 		Lenses: []LaunchPrompt{
 			{Name: "bugs", Layer: prompt.LayerProject, Source: source("lenses/bugs.md")},
 			{Name: "impl", Layer: prompt.LayerProject, Source: source("lenses/impl.md")},
 		},
 	}, *evs[0].Launch)
+}
+
+func TestPipeline_Run_launchColors(t *testing.T) {
+	h := newHarnessWith(t, map[string]string{"prompts/profiles/testprof.md": mixedColorProfile})
+	h.cfg.NewRunner = h.runner(map[string]executor.Result{
+		"bugs": {StructuredOutput: findingsJSON(``)},
+		"impl": {StructuredOutput: findingsJSON(``)},
+	})
+
+	p := New(h.cfg)
+	drain(p)
+	_, err := p.Run(context.Background())
+	require.NoError(t, err)
+
+	launch := h.archivedEvents(t)[0].Launch
+	require.NotNil(t, launch)
+	require.Len(t, launch.Agents, 3)
+	assert.Equal(t, "6", launch.Agents[0].Color)
+	assert.Equal(t, "5", launch.Agents[1].Color)
+	assert.Equal(t, "#ff8800", launch.Agents[2].Color)
 }
 
 func TestPipeline_Run_launchListsEachDiskLensOnce(t *testing.T) {
@@ -810,6 +830,16 @@ model: codex/gpt-5.6-sol:high
 agents:
   - {name: bugs, lenses: [bugs], color: cyan}
   - {name: impl, lenses: [impl], color: green}
+---
+review the change`
+
+const mixedColorProfile = `---
+description: an authored color, a default one and a hex one
+model: claude/opus
+agents:
+  - {name: named, lenses: [bugs], color: cyan}
+  - {name: palette, lenses: [bugs]}
+  - {name: hex, lenses: [impl], color: "#ff8800"}
 ---
 review the change`
 
