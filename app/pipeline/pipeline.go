@@ -219,7 +219,7 @@ func (p *Pipeline) launch() *Launch {
 
 	seen := map[string]bool{}
 	for _, spec := range p.cfg.Roster {
-		out.Agents = append(out.Agents, LaunchAgent{Name: spec.Name, Lenses: spec.Lenses,
+		out.Agents = append(out.Agents, LaunchAgent{Name: spec.Name, Lenses: spec.Lenses, Color: spec.Color,
 			Runner: RunnerSpec{Executor: spec.Executor, Model: spec.Model, Effort: spec.Effort}.String()})
 		for _, lens := range spec.Lenses {
 			if seen[lens] {

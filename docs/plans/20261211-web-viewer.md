@@ -216,7 +216,7 @@ Methods (full signatures):
 
 Standalone helpers planned:
 - `OpenReader(opts task.Round) (*Reader, error)`: constructor
-- `openRound(opts task.Round) (*os.Root, error)`: the checked walk from the tasks root, called by the two constructors `New` and `OpenReader`
+- `openRound(opts task.Round) (root *os.Root, dir string, err error)`: the checked walk from the tasks root, called by the two constructors `New` and `OpenReader`
 
 Exports (who outside the package calls this):
 - `OpenReader`, `Reader.Close`: `app/revmux/webcmd.go`
@@ -225,14 +225,14 @@ Exports (who outside the package calls this):
 
 Godoc that has to say more than the name: `Next` holds back a partial last line; `State` is called before `Next`; `RoundPending` also covers a run killed before it created `events.jsonl`.
 
-- [ ] move the walk `New` does before it claims the round into `openRound`, with every check, error text and handle closing unchanged
-- [ ] implement `Reader` per the contract and "Round state" and "Feed" above; a missing task or round is an error, never an empty viewer
-- [ ] add `Color string` with `json:"color,omitempty"` to `LaunchAgent`, filled from `AgentSpec.Color` in the launch record
-- [ ] tests for `Next`: absent file, several calls over a growing file, a partial last line completed later
-- [ ] tests for `State`: every row of the order above, no marker and an empty marker both `pending`, an empty `events.jsonl`, a final state that is not probed again, a pending round whose marker is left untouched, a live `Archive` in the same test holding the lock, and one finishing in a goroutine while `State` is called in a loop, which must never report `incomplete`
-- [ ] tests for `Report` and `OpenReader` errors: undecodable `findings.json`, unknown task, unknown round, symlinked round
-- [ ] test that the launch record carries an authored, a palette and a hex color
-- [ ] `go test -race ./app/archive/... ./app/pipeline/...` and `make lint` pass
+- [x] move the walk `New` does before it claims the round into `openRound`, with every check, error text and handle closing unchanged
+- [x] implement `Reader` per the contract and "Round state" and "Feed" above; a missing task or round is an error, never an empty viewer
+- [x] add `Color string` with `json:"color,omitempty"` to `LaunchAgent`, filled from `AgentSpec.Color` in the launch record
+- [x] tests for `Next`: absent file, several calls over a growing file, a partial last line completed later
+- [x] tests for `State`: every row of the order above, no marker and an empty marker both `pending`, an empty `events.jsonl`, a final state that is not probed again, a pending round whose marker is left untouched, a live `Archive` in the same test holding the lock, and one finishing in a goroutine while `State` is called in a loop, which must never report `incomplete`
+- [x] tests for `Report` and `OpenReader` errors: undecodable `findings.json`, unknown task, unknown round, symlinked round
+- [x] test that the launch record carries an authored, a palette and a hex color
+- [x] `go test -race ./app/archive/... ./app/pipeline/...` and `make lint` pass
 
 ### Task 2: The page and its server
 

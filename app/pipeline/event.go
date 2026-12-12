@@ -82,9 +82,11 @@ type LaunchPrompt struct {
 	Source  string `json:"source,omitempty"`
 }
 
-// LaunchAgent is one roster entry as it will run.
+// LaunchAgent is one roster entry as it will run. Color is the resolved prompt.AgentSpec.Color, recorded
+// so a reader of events.jsonl alone shows the agent in the color the live renderers gave it.
 type LaunchAgent struct {
 	Name   string   `json:"name"`
 	Runner string   `json:"runner"`
 	Lenses []string `json:"lenses"`
+	Color  string   `json:"color,omitempty"`
 }
