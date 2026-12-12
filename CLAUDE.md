@@ -60,6 +60,9 @@ If a note would be equally true of any Go project, it does not belong here.
   `agentdeck-window.sh` is a tenth sentinel backend and is deliberately excluded: it is sourced rather
   than inlined, it cannot install the EXIT trap `new_sentinel` installs, and it never calls
   `await_sentinel` at all, so the published pid is not load-bearing there.
+  CI runs the golangci-lint version pinned in `.github/workflows/ci.yml`, and a different local version can
+  pass code that CI refuses.
+  When CI reports a rule that `make lint` does not, reproduce it with the pinned version.
 - Format: `make fmt`
 - Generate mocks: `go generate ./...`
 - Vendor after adding deps: `go mod vendor`
