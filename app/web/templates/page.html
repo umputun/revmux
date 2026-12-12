@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"historyEnabled":false}'>
+<title>{{.Task}} {{.Run}} - revmux</title>
+<link rel="stylesheet" href="{{.Base}}static/app.css">
+{{if .Styles}}<style nonce="{{.Nonce}}">{{.Styles}}</style>{{end}}
+<script src="{{.Base}}static/htmx.min.js" defer></script>
+<script src="{{.Base}}static/app.js" defer></script>
+</head>
+<body>
+{{template "top" .}}
+<div class="board">{{template "board" .}}</div>
+{{template "tabs" .}}
+<main id="pane" tabindex="0">
+{{if eq .Tab "log"}}{{if eq .State "pending"}}<p class="notice">No review has started in this round yet. This page follows it as soon as one does.</p>{{end}}<ol id="log" class="log">
+{{template "entries" .}}</ol>
+{{else if eq .Tab "findings"}}{{template "findings" .}}
+{{else}}{{template "document" .Doc}}{{end}}
+</main>
+{{template "poller" .}}
+</body>
+</html>

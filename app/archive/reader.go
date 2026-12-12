@@ -30,6 +30,9 @@ const (
 	RoundIncomplete RoundState = "incomplete"
 )
 
+// Final reports whether the state can no longer change.
+func (s RoundState) Final() bool { return s == RoundReported || s == RoundIncomplete }
+
 // Reader follows one round from outside the run that writes it. It writes nothing and claims nothing,
 // and it is not safe for concurrent use.
 type Reader struct {

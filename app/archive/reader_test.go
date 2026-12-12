@@ -133,6 +133,13 @@ func TestReader_State(t *testing.T) {
 	})
 }
 
+func TestRoundState_Final(t *testing.T) {
+	assert.False(t, RoundPending.Final())
+	assert.False(t, RoundActive.Final())
+	assert.True(t, RoundReported.Final())
+	assert.True(t, RoundIncomplete.Final())
+}
+
 func TestReader_State_finishingRunIsNeverIncomplete(t *testing.T) {
 	for range 50 {
 		r, round := readerUnder(t)
