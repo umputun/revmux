@@ -129,8 +129,13 @@ func parseArgs(args []string) (options, error) {
 	p.SubcommandsOptional = true // a plain `revmux --task pr-123` carries no command word
 	// the back-pointers are only how each Execute records the selection during this parse
 	o.Config.opts, o.New.opts, o.InitCmd.opts, o.Stats.opts, o.Cleanup.opts, o.Web.opts = &o, &o, &o, &o, &o, &o
-	if _, err := p.ParseArgs(args); err != nil {
+	rest, err := p.ParseArgs(args)
+	if err != nil {
 		return o, fmt.Errorf("parse arguments: %w", err)
+	}
+	// with subcommands optional, go-flags returns a mistyped command here instead of refusing it
+	if len(rest) > 0 {
+		return o, fmt.Errorf("unexpected argument %q", rest[0])
 	}
 	o.Lenses = splitList(o.Lenses)
 
