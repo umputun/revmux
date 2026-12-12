@@ -94,10 +94,7 @@ func TestCodex_rolloutLine(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ev := c.rolloutLine([]byte(tt.line))
-			require.NotNil(t, ev)
-			assert.Equal(t, tt.wantKind, ev.Kind)
-			assert.Equal(t, tt.wantText, ev.Text)
+			assert.Equal(t, []Event{{Kind: tt.wantKind, Text: tt.wantText}}, c.rolloutLine([]byte(tt.line)))
 		})
 	}
 
@@ -121,8 +118,14 @@ func TestCodex_rolloutLine(t *testing.T) {
 			`not json at all`,
 			``,
 		} {
-			assert.Nil(t, c.rolloutLine([]byte(line)), "line %q", line)
+			assert.Empty(t, c.rolloutLine([]byte(line)), "line %q", line)
 		}
+	})
+
+	t.Run("a batch reports every command it carries, in order", func(t *testing.T) {
+		evs := c.rolloutLine([]byte(`{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":` +
+			`"await Promise.all([tools.exec_command({cmd:\"cat scope.md\"}), tools.exec_command({cmd:\"git diff\"})])"}}`))
+		assert.Equal(t, []Event{{Kind: EventProgress, Text: "cat scope.md"}, {Kind: EventProgress, Text: "git diff"}}, evs)
 	})
 }
 
@@ -277,27 +280,26 @@ func TestCodex_codexHome(t *testing.T) {
 	})
 }
 
-func TestCodex_rolloutCmd_quotedKey(t *testing.T) {
-	// a custom_tool_call named "exec" carries JS in its input, and the cmd key inside it is quoted:
-	// {"cmd":"..."}. A pattern expecting an unquoted cmd: "..." misses it, rolloutCmd returns nothing
-	// and the line degrades to the bare tool name — 26 lines reading just "exec" in one observed run.
+func TestCodex_rolloutCmds_quotedKey(t *testing.T) {
+	// a pattern expecting an unquoted cmd key missed every command codex wrote as {"cmd":"..."}
 	c := NewCodex(nil, Opts{})
 
 	tests := []struct {
-		name, input, want string
+		name, input string
+		want        []string
 	}{
 		{"quoted key, as a custom_tool_call actually writes it",
 			`const r = await tools.exec_command({"cmd":"sed -n '1,240p' scope.md","workdir":"/repo"})`,
-			`sed -n '1,240p' scope.md`},
-		{"unquoted key still works", `exec_command(cmd: "go test ./...")`, "go test ./..."},
+			[]string{`sed -n '1,240p' scope.md`}},
+		{"unquoted key still works", `exec_command(cmd: "go test ./...")`, []string{"go test ./..."}},
 		{"escaped quotes inside the command survive",
-			`{"cmd":"rg -n \"foo|bar\" ."}`, `rg -n \"foo|bar\" .`},
-		{"a key merely ending in cmd is not the cmd key", `{"subcmd":"nope"}`, ""},
-		{"no command at all", `{"workdir":"/repo"}`, ""},
+			`{"cmd":"rg -n \"foo|bar\" ."}`, []string{`rg -n \"foo|bar\" .`}},
+		{"a key merely ending in cmd is not the cmd key", `{"subcmd":"nope"}`, nil},
+		{"no command at all", `{"workdir":"/repo"}`, nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, c.rolloutCmd(rolloutPayload{Input: tc.input}))
+			assert.Equal(t, tc.want, c.rolloutCmds(rolloutPayload{Input: tc.input}))
 		})
 	}
 }
@@ -344,4 +346,49 @@ func TestCodex_tailRollout_touchesOnlyOnAdvance(t *testing.T) {
 			assert.Equal(t, tc.want, touches.Load())
 		})
 	}
+}
+
+func TestCodex_commandRefused(t *testing.T) {
+	const id = "01a2674e-0000-1111-2222-333344445555"
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	dir := filepath.Join(home, "sessions", "2026", "12", "11")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	path := filepath.Join(dir, "rollout-2026-12-11T16-52-13-"+id+".jsonl")
+	c := NewCodex(nil, Opts{})
+
+	fixture := func(name string) string {
+		data, err := os.ReadFile(filepath.Join("testdata", name)) //nolint:gosec // fixed testdata name
+		require.NoError(t, err)
+		return string(data)
+	}
+
+	tests := []struct {
+		name, rollout string
+		want          bool
+	}{
+		{"result objects", fixture("codex-rollout-refused.jsonl"), true},
+		{"a batch wrapped by Promise.allSettled", fixture("codex-rollout-refused-batch.jsonl"), true},
+		{"plain text in a direct call's output", `{"type":"response_item","payload":{"type":"function_call_output",` +
+			`"output":"sandbox-exec: sandbox_apply: Operation not permitted\n"}}`, true},
+		{"an ordinary nonzero exit", `{"type":"response_item","payload":{"type":"custom_tool_call_output",` +
+			`"output":[{"type":"input_text","text":"{\"exit_code\":1,\"output\":\"\"}"}]}}`, false},
+		{"the agent quoting it in prose", `{"type":"response_item","payload":{"type":"message","content":[{"type":"output_text",` +
+			`"text":"sandbox-exec: sandbox_apply: Operation not permitted"}]}}`, false},
+		{"a command mentioning it", `{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec",` +
+			`"input":"rg 'sandbox-exec: sandbox_apply: Operation not permitted'"}}`, false},
+		{"unreadable records", "not json\n" + `{"type":"response_item","payload":7}` + "\n", false},
+		{"an empty rollout", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NoError(t, os.WriteFile(path, []byte(tt.rollout), 0o600))
+			assert.Equal(t, tt.want, c.commandRefused(id))
+		})
+	}
+
+	t.Run("no rollout to read", func(t *testing.T) {
+		assert.False(t, c.commandRefused("019fa071-5114-7573-911c-f6f7b82b3473"))
+		assert.False(t, c.commandRefused(""))
+	})
 }

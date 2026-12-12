@@ -62,6 +62,34 @@ func TestFinder_run(t *testing.T) {
 		assert.False(t, got[1].ok())
 	})
 
+	t.Run("a source whose sandbox refused everything is left out of the reported count", func(t *testing.T) {
+		h := newHarness(t)
+		h.cfg.NewRunner = h.runner(map[string]executor.Result{
+			"bugs": {StructuredOutput: findingsJSON(``), SandboxRefused: true},
+			"impl": {StructuredOutput: findingsJSON(``)},
+		})
+
+		f := h.finder(func(Event) {})
+		got, err := f.run(context.Background())
+		require.NoError(t, err)
+		rep := f.report(got)
+		assert.Equal(t, 2, rep.Sources.Expected)
+		assert.Equal(t, 1, rep.Sources.Reported)
+		assert.Equal(t, []string{"bugs"}, rep.Sources.DegradedSources)
+	})
+
+	t.Run("every sandbox refusing everything is a tool error", func(t *testing.T) {
+		h := newHarness(t)
+		h.cfg.NewRunner = h.runner(map[string]executor.Result{
+			"bugs": {StructuredOutput: findingsJSON(``), SandboxRefused: true},
+			"impl": {StructuredOutput: findingsJSON(``), SandboxRefused: true},
+		})
+
+		f := h.finder(func(Event) {})
+		_, err := f.run(context.Background())
+		require.ErrorIs(t, err, errNoSources)
+	})
+
 	t.Run("every source degraded is a tool error", func(t *testing.T) {
 		h := newHarness(t)
 		h.cfg.NewRunner = func(RunnerSpec) Runner {
@@ -218,6 +246,41 @@ func TestFinder_runAgent(t *testing.T) {
 			{Executor: "claude", Model: "opus", Effort: "high"},
 			{Executor: "claude", Model: "opus", Effort: "high"},
 		}, specs)
+	})
+}
+
+func TestFinder_sandboxRefused(t *testing.T) {
+	t.Run("an empty answer degrades the source without a retry", func(t *testing.T) {
+		h := newHarness(t)
+		var attempts atomic.Int64
+		h.cfg.NewRunner = func(RunnerSpec) Runner {
+			return &mocks.RunnerMock{RunFunc: func(context.Context, executor.Request, executor.EventSink) (executor.Result, error) {
+				attempts.Add(1)
+				return executor.Result{StructuredOutput: findingsJSON(``), SandboxRefused: true, Tokens: 7}, nil
+			}}
+		}
+
+		var events []Event
+		f := h.finder(func(ev Event) { events = append(events, ev) })
+		res := f.runAgent(context.Background(), h.cfg.Roster[0], 0)
+		require.False(t, res.ok())
+		assert.Equal(t, int64(1), attempts.Load(), "a relaunch meets the same sandbox")
+		assert.Equal(t, 7, res.stat.Tokens)
+		require.Len(t, events, 2)
+		assert.Equal(t, EventAgentStarted, events[0].Kind)
+		assert.Equal(t, EventAgentDegraded, events[1].Kind)
+		assert.Equal(t, "agent bugs could not read the change: its sandbox refused to start every command", events[1].Text)
+	})
+
+	t.Run("an answer carrying findings is reported", func(t *testing.T) {
+		h := newHarness(t)
+		h.cfg.NewRunner = h.runner(map[string]executor.Result{"bugs": {SandboxRefused: true, StructuredOutput: findingsJSON(
+			`{"file":"a.go","line":1,"severity":"major","confidence":85,"title":"one"}`)}})
+
+		f := h.finder(func(Event) {})
+		res := f.runAgent(context.Background(), h.cfg.Roster[0], 0)
+		require.True(t, res.ok())
+		assert.Len(t, res.findings, 1)
 	})
 }
 

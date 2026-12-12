@@ -410,6 +410,14 @@ revmux --task pr-123 --run 02-after-fix &gt; findings.json</pre>
           roster. A run where every source degraded is a tool error, not a clean empty report.
         </p>
         <p>
+          <strong>A codex agent whose sandbox refused its commands is degraded too.</strong> When it raised
+          nothing, started no command, and its session shows macOS refusing to apply the sandbox, it is marked
+          degraded at once, without a retry. The likely cause is revmux itself running inside another sandbox,
+          so start it outside. This covers that one refusal only: an agent whose session file is missing or
+          does not show the message, or one blocked by a Linux sandbox, still reads as a source that found
+          nothing.
+        </p>
+        <p>
           <strong>Verification is single-attempt.</strong> A verifier that fails, times out, or answers with
           something carrying no verdicts leaves its own group <code>unverified</code> rather than being
           relaunched, and a verdict the model omits or spells wrongly leaves that one finding

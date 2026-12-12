@@ -104,6 +104,9 @@ type Result struct {
 	ActualModel      string
 	Tokens           int
 	TTFTMs           int
+	// SandboxRefused means codex logged no command start and a tool output contained the macOS sandbox
+	// refusal. Codex alone sets it.
+	SandboxRefused bool
 }
 
 // NewRunner returns the production CommandRunner backed by os/exec.
