@@ -74,7 +74,8 @@ HTML and not as a URL, and shipped agent names contain `+`.
 The interval is written in milliseconds, because Go prints a minute as `1m0s` and htmx reads that as a second.
 
 `app.js` holds only what htmx and CSS cannot do, and each part answers a defect seen in a browser.
-A swap is skipped while the primary button is down, or the click on a row is lost.
+An answer is dropped while the primary button is down, or the click on a row is lost.
+That covers a reload too, which htmx does before it asks about a swap.
 `dragend` has to end that state too: WebKit sends neither `pointerup` nor `pointercancel` after a link drag,
 and a page that misses the end never updates again.
 

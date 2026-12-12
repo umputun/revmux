@@ -167,7 +167,7 @@ A page drawn in a final state never reloads. Poll addresses are built in Go with
 `app.js` does three things htmx and CSS cannot:
 
 - keep the log at its end while the reader is at its end. CSS alone moves the text under a reader who scrolled up in WebKit.
-- skip a swap while a pointer button is down (`htmx:beforeSwap` with `shouldSwap = false`), since replacing a link between press and release loses the click. Only the primary button counts, and `pointerup`, `pointercancel`, `dragend` and `contextmenu` all end it: a dragged link sends no `pointerup`, and WebKit sends no `pointercancel` for it either, and a page that missed the end would never update again. The poller stays in place and asks for the same entries again a second later.
+- drop a poll answer while a pointer button is down (`preventDefault` on `htmx:beforeOnLoad`, which comes before both a reload and a swap), since replacing a link between press and release loses the click. Only the primary button counts, and `pointerup`, `pointercancel`, `dragend` and `contextmenu` all end it: a dragged link sends no `pointerup`, and WebKit sends no `pointercancel` for it either, and a page that missed the end would never update again. The poller stays in place and asks for the same entries again a second later.
 - mark the header as disconnected on `htmx:sendError`, so a page whose viewer is gone does not keep saying Reviewing. The next good poll replaces the header and clears it.
 
 Links in the agent table and the tabs have stable ids, so htmx gives keyboard focus back after a swap.

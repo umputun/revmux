@@ -8,18 +8,17 @@
   // WebKit may run this script before the stylesheet is in, when the pane does not scroll yet
   window.addEventListener("load", toEnd);
 
-  // a link replaced between press and release loses the click, so nothing is swapped while the button
-  // is down. A dragged link sends no pointerup, only dragend in WebKit, and a context menu may swallow it.
+  // a link replaced between press and release loses the click, so an answer that comes while the button
+  // is down is dropped, a reload as well as a swap, and the next poll asks again. A dragged link sends no
+  // pointerup, only dragend in WebKit, and a context menu may swallow it.
   document.addEventListener("pointerdown", (e) => { pressed = e.button === 0; });
   for (const name of ["pointerup", "pointercancel", "dragend", "contextmenu"]) {
     document.addEventListener(name, () => { pressed = false; });
   }
 
-  document.addEventListener("htmx:beforeSwap", (e) => {
-    if (pressed) {
-      e.detail.shouldSwap = false;
-      return;
-    }
+  document.addEventListener("htmx:beforeOnLoad", (e) => { if (pressed) e.preventDefault(); });
+
+  document.addEventListener("htmx:beforeSwap", () => {
     follow = log !== null && pane.scrollHeight - pane.scrollTop - pane.clientHeight < 40;
   });
   document.addEventListener("htmx:afterSwap", toEnd);
