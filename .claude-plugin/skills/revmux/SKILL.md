@@ -49,7 +49,9 @@ Never treat `1` as failure. Never re-run on it.
 
 **2. Run the review in the background.** Redirect its stdout to a file, wait for its completion notification. Do
 not poll, do not sleep-and-check. Applies to the overlay launcher too. Watching the round's event log is not
-polling. The web viewer is not the review: never redirect it, never wait for it to end.
+polling. If the Bash tool specifies a timeout for background commands, set `timeout` to the largest value it
+allows for each background Bash launch, including the viewer. The web viewer is not the review: never redirect
+it, never wait for it to end.
 
 **3. Check `sources.degraded` before believing the findings.** If `expected != reported` the review is
 partial. Say so. Never report "no findings" from a degraded run as "the code is clean".
