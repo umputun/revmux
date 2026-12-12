@@ -371,7 +371,7 @@ Exports: `webCmd.Execute`, called by go-flags
 - [x] `CLAUDE.md`: project structure, `web.md` in the rules index, the subcommand bullet's list, and the event-kind bullet, which now names `app/web` as a place a new or renamed kind needs a case
 - [x] `.revmux/profile.md` says what the viewer is: loopback only, read only, started by hand
 - [x] acceptance: every statement in Overview and Technical Details holds in the built binary; `make test`, `make lint`, `make check-plugins` and `make build` pass; coverage of `app/web` and the new archive code is at least 80%
-- [ ] move this plan to `docs/plans/completed/`
+- [x] move this plan to `docs/plans/completed/`
 
 ## Post-Completion
 
