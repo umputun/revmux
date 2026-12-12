@@ -298,11 +298,12 @@ Codex is a peer executor, not a special case in the pipeline — but the executo
 - **Codex has no `stream-json` equivalent, and its stdout stays empty until it answers.**
   A review agent spends minutes reading and reasoning with not one byte on stdout, so anything watching
   that stream alone shows a banner and then nothing for the whole review.
-  Assistant text and tool dispatch land only in its session rollout file, whose path derives from a session id
-  printed in the stderr header banner. `app/executor/rollout.go` tails it: stderr is mined for the id and
-  nothing else, the file is found by globbing `~/.codex/sessions/*/*/*/rollout-*-<id>.jsonl`, and the tail
+  Reasoning and tool progress are read from its session rollout file, whose path derives from a session id
+  printed in the stderr header banner. `app/executor/rollout.go` tails it: the tail takes only the id
+  from stderr, the file is found by globbing `~/.codex/sessions/*/*/*/rollout-*-<id>.jsonl`, and the tail
   outlives the process so the last reasoning step and the answer are not lost.
-  Never parse stderr prose for activity — that is what the rollout exists to spare.
+  Never build a progress event from stderr — that is what the rollout exists to spare.
+  The one activity fact read there is the bare `exec` marker behind `Result.SandboxRefused`, below.
 - **The glob repeats on every pass; a single look at the banner is a race, and it loses.**
   Codex prints `session id:` *before* it creates the rollout — measured at 32ms between the two — so the
   tail is asked for a file that is not there yet. Returning at that first miss made a codex source silent
@@ -358,7 +359,7 @@ Codex is a peer executor, not a special case in the pipeline — but the executo
   which is invisible from outside. An empty rollout gives the negative case with no timing at all.
   A test for this must isolate the rollout as the only possible source of a reset — empty stdout and a
   single stderr line — or the pipes' own touches drown the signal and it passes with the wiring removed.
-- **An empty codex answer can mean its sandbox refused every command, and only the rollout says so.**
+- **An empty codex answer can mean its sandbox refused every command, and stdout never says so.**
   A codex launched inside another macOS sandbox cannot apply its own: each command exits 71 with
   `sandbox-exec: sandbox_apply: Operation not permitted`, the agent answers `{"findings":[]}`, and the
   process exits 0.

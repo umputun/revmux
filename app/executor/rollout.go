@@ -17,8 +17,8 @@ import (
 // step or tool call, so anything finer just spins on an unchanged file.
 const rolloutPollInterval = 500 * time.Millisecond
 
-// sessionIDPattern matches the line codex prints in its stderr banner. That line is the ONLY thing
-// stderr is read for here — the activity itself never appears on it.
+// sessionIDPattern matches the line codex prints in its stderr banner. It is the only thing the tail
+// takes from stderr: reasoning and tool progress are read from the rollout.
 var sessionIDPattern = regexp.MustCompile(`(?i)\bsession id:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b`)
 
 // rolloutEvent is one line of a codex session rollout. Only what drives progress is decoded.
@@ -94,7 +94,7 @@ func (c *Codex) codexHome() string {
 
 // tailRollout follows a codex session's rollout file and reports what the agent is doing. It exists
 // because codex writes nothing to stdout until it answers, and every byte of its reading and reasoning
-// lands here instead; stderr is read for the session id and nothing else.
+// lands here instead; the tail needs stderr only for the session id.
 //
 // The file is looked for on every pass, not once at the start: codex prints the session id 32ms before
 // it creates the rollout, and a single glob losing that race silenced a codex source for an entire

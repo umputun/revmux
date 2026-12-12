@@ -37,6 +37,11 @@ The supervisor's behavior is defined by these, so they are written before the co
   forwarding, the model read-back and the diagnostic gate are tested against.
   The single capture prints each header line once and so cannot exercise the dedup at all —
   the doubled-banner fixture is derived from it, like every other derivation here.
+- **codex rollout refused** — `codex-rollout-refused.jsonl` and `codex-rollout-refused-batch.jsonl`, the
+  tool call and output records of two real sessions on codex 0.177.1 whose sandbox refused every command.
+  The second holds a batch printed through `Promise.allSettled`.
+  Every other record is dropped, the call ids are renumbered, the printed tool lists are cut to a few
+  entries with a short description, and the recording machine's paths are replaced with `/repo` and `/tasks/task`.
 - **agy clean** — `agy-clean.jsonl`, a full review ending in a `result` event; the null-answer, model-mismatch,
   error-status, tool-error, truncated and stalling agy fixtures are derived from it.
   agy writes the recording machine's paths into tool parameters and outputs as well as `init.cwd`, so that
@@ -74,6 +79,8 @@ A truncated stream is the clean capture cut mid-line; a stalling one is the clea
 rate-limited and model-mismatch are the clean capture with a single field patched.
 Those are still real CLI bytes, so the ban above holds — what it forbids is inventing the wire shape,
 not slicing a recording of it.
+The codex rollout excerpts are the exception: a rollout is a third stream, and the clean capture holds only
+stdout and stderr, so there is nothing to derive them from.
 
 Deriving rather than recording is also what keeps the build autonomous.
 Live capture cannot run from an executing agent's own tool shell (see `.claude/rules/executor.md`),
