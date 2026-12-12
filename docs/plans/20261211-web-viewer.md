@@ -332,22 +332,23 @@ Methods (full signatures):
 - `(o runOpts) serveWeb(ctx context.Context) error`
 - `(o options) viewContext() (reviewContext, error)`
 
-Standalone helpers planned: none
+Standalone helpers planned:
+- `newInputSnapshotter() *inputSnapshotter`: constructor, so the TUI and the viewer share the display limits
 
 Exports: `webCmd.Execute`, called by go-flags
 
-- [ ] move the choice of subcommand out of `run` into `command`, which returns the selected one's function, or nil for a review; `run` calls it and turns an error into exit `2`. The order of the cases, the output and the exit codes of the existing ones do not change
-- [ ] add the subcommand: `Web webCmd` with `command:"web"` and `description:"serve one round as a local web page"`, `showWeb`, the back-pointer in `parseArgs` and the case in `command`
-- [ ] add the knob to `options`: `WebIdle time.Duration` with `long:"web-idle"`, `ini-name:"web-idle"`, `default:"5m"` and `description:"stop the web viewer this long after the review ended with no page open"`, and its commented line in `defaults/config`. `serveWeb` refuses zero or less
-- [ ] `viewContext` names this round's own files and nothing outside it, and does not require a scope: it keeps the path of a missing or empty one, so the tab says what is wrong with the file. The inherited profile comes from the round's `prompts/input-profile.md` when that exists, set in both `Profile` and `ProfileSource`, never from the project file, which may have changed since. The comment on `ProfileSource` says so
-- [ ] the snapshotter checks `within` with `task.CheckContained`; only the viewer sets it, to the round directory. The check runs only once the file is found to exist, or a missing one would read as a link. The notice is the snapshotter's own, saying the link leaves the round, since the error names the tasks root. The godoc of `CheckContained` covers this second use
-- [ ] the snapshotter fills `Name` on every document; the TUI ignores it
-- [ ] `serveWeb` opens the reader, binds, writes `{"url": "…"}` through `writeJSON`, then runs the server under a signal-canceled context. A failure before the bind exits `2` with nothing on stdout
-- [ ] `Inputs` runs `viewContext` and then the existing snapshotter each time the server asks, which is when the round changes state and not on every page or poll, since the review writes the inherited profile after the viewer may have started
-- [ ] tests: the URL on stdout answers and is the only thing written there, no `--run`, unknown task, unknown round, an inherited profile that appears after the viewer started, also with an empty `input/profile.md` and the Profile tab open across the reload, a missing and an empty scope, a context file named `goal`, `--web-idle` from the flag and from the config file, zero refused, a linked file pointing outside the round shown as a notice by the viewer and still read by the TUI's loader, a canceled context exits `0`
-- [ ] run it against a finished round and against a live review started for the purpose, look at every tab at full and narrow width in agterm's WebKit overlay and in Chromium, press and hold an agent row across a poll, drag one and then right-click one and see the page keep updating, stop the viewer under an open page, hide a finished page with a short `--web-idle` and see whether it still keeps the viewer up, kill one review midway, and fix what differs from the approved look
-- [ ] show the running page to the owner before Task 4
-- [ ] `make test` and `make lint` pass
+- [x] move the choice of subcommand out of `run` into `command`, which returns the selected one's function, or nil for a review; `run` calls it and turns an error into exit `2`. The order of the cases, the output and the exit codes of the existing ones do not change
+- [x] add the subcommand: `Web webCmd` with `command:"web"` and `description:"serve one round as a local web page"`, `showWeb`, the back-pointer in `parseArgs` and the case in `command`
+- [x] add the knob to `options`: `WebIdle time.Duration` with `long:"web-idle"`, `ini-name:"web-idle"`, `default:"5m"` and `description:"stop the web viewer this long after the review ended with no page open"`, and its commented line in `defaults/config`. `serveWeb` refuses zero or less
+- [x] `viewContext` names this round's own files and nothing outside it, and does not require a scope: it keeps the path of a missing or empty one, so the tab says what is wrong with the file. A `context/` or a profile snapshot that cannot be read costs its own tab and never the page. The inherited profile comes from the round's `prompts/input-profile.md` when that exists, set in both `Profile` and `ProfileSource`, never from the project file, which may have changed since. The comment on `ProfileSource` says so
+- [x] the snapshotter checks `within` with `task.CheckContained`; only the viewer sets it, to the round directory. The check runs only once the file is found to exist, or a missing one would read as a link. The notice is the snapshotter's own, saying the link leaves the round, since the error names the tasks root. The godoc of `CheckContained` covers this second use
+- [x] the snapshotter fills `Name` on every document; the TUI ignores it
+- [x] `serveWeb` opens the reader, binds, writes `{"url": "…"}` through `writeJSON`, then runs the server under a signal-canceled context. A failure before the bind exits `2` with nothing on stdout
+- [x] `Inputs` runs `viewContext` and then the existing snapshotter each time the server asks, which is when the round changes state and not on every page or poll, since the review writes the inherited profile after the viewer may have started
+- [x] tests: the URL on stdout answers and is the only thing written there, no `--run`, unknown task, unknown round, an inherited profile that appears after the viewer started, also with an empty `input/profile.md` and the Profile tab open across the reload, a missing and an empty scope, a context file named `goal`, `--web-idle` from the flag and from the config file, zero refused, a linked file pointing outside the round shown as a notice by the viewer and still read by the TUI's loader, a canceled context exits `0`
+- [x] run it against a finished round and against a live review started for the purpose, look at every tab at full and narrow width in agterm's WebKit overlay and in Chromium, press and hold an agent row across a poll, drag one and then right-click one and see the page keep updating, stop the viewer under an open page, hide a finished page with a short `--web-idle` and see whether it still keeps the viewer up, kill one review midway, and fix what differs from the approved look
+- [x] show the running page to the owner before Task 4
+- [x] `make test` and `make lint` pass
 
 ### Task 4: Skill trees, documentation and acceptance
 
@@ -357,6 +358,7 @@ Exports: `webCmd.Execute`, called by go-flags
 - Modify: `README.md`, `site/docs.html`, `site/reference.html`, `site/index.html`
 - Create: `.claude/rules/web.md`
 - Modify: `CLAUDE.md`, `.claude/rules/config.md`, `.claude/rules/pipeline.md`, `.claude/rules/tui.md`
+- Modify: `.revmux/profile.md`, which tells reviewers the project has no server
 
 - [ ] skill Step 4 gains a third form, used only when the user asks for the web view or the browser: start `revmux web` with the same task, run and absolute tasks root, and the same `--config-dir` when the session uses one, as its own background job with no redirect, read the URL from that job's output, give the user the link. If no URL comes, report the log path as today and let the review go on. The progress lines and the overlay form stay as they are, and "show me" still means the overlay
 - [ ] the skill says the link stops working `--web-idle` after the review ended and the page last asked for an update, 5 minutes by default, that the same command reopens a round, and that the viewer ending needs no message to the user
@@ -367,6 +369,7 @@ Exports: `webCmd.Execute`, called by go-flags
 - [ ] the statements that a new event kind needs a case in both renderers name the web page as the third: `.claude/rules/pipeline.md`, `.claude/rules/tui.md`
 - [ ] `.claude/rules/web.md` records: one feed from disk, state before events, when the marker may be probed, the protection list, the approved look, and that the viewer writes nothing
 - [ ] `CLAUDE.md`: project structure, `web.md` in the rules index, the subcommand bullet's list, and the event-kind bullet, which now names `app/web` as a place a new or renamed kind needs a case
+- [ ] `.revmux/profile.md` says what the viewer is: loopback only, read only, started by hand
 - [ ] acceptance: every statement in Overview and Technical Details holds in the built binary; `make test`, `make lint`, `make check-plugins` and `make build` pass; coverage of `app/web` and the new archive code is at least 80%
 - [ ] move this plan to `docs/plans/completed/`
 

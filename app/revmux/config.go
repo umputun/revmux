@@ -69,6 +69,7 @@ type options struct {
 	VerifyGroupBy string        `long:"verify-group-by" ini-name:"verify-group-by" choice:"dir" choice:"source" default:"dir" description:"key verifier groups by directory or by the agent that raised the finding"`
 	TasksDir      string        `long:"tasks-dir" ini-name:"tasks-dir" default:"./.revmux/tasks" description:"root directory holding task directories"`
 	AutoExit      time.Duration `long:"auto-exit" ini-name:"auto-exit" default:"0s" description:"close the terminal UI this long after the report arrives; 0 never closes it"`
+	WebIdle       time.Duration `long:"web-idle" ini-name:"web-idle" default:"5m" description:"stop the web viewer this long after the review ended with no page open"`
 	Profile       string        `long:"profile" ini-name:"profile" default:"comprehensive" description:"profile naming the roster to run"`
 	CodexSandbox  string        `long:"codex-sandbox" ini-name:"codex-sandbox" choice:"read-only" choice:"workspace-write" choice:"danger-full-access" default:"read-only" description:"sandbox codex agents run their commands under"`
 
@@ -82,6 +83,7 @@ type options struct {
 	InitCmd initCmd    `command:"init" description:"materialize the resolved prompt tree and a config template into ./.revmux/"`
 	Stats   statsCmd   `command:"stats" description:"print what past rounds produced, per agent and per lens, as JSON"`
 	Cleanup cleanupCmd `command:"cleanup" description:"remove the task named by --task, with every round it holds"`
+	Web     webCmd     `command:"web" description:"serve one round as a local web page"`
 
 	layers      configLayers
 	knobOrigins map[string]string
@@ -90,6 +92,7 @@ type options struct {
 	showInit    bool
 	showStats   bool
 	showCleanup bool
+	showWeb     bool
 }
 
 // configLayers are the two on-disk roots searched ahead of the embedded defaults, resolved once during
@@ -113,7 +116,8 @@ type reviewContext struct {
 
 	// set only when the round carries no non-empty profile of its own and the project layer has one.
 	// Profile then names this run's snapshot rather than a path outside the round, so the archive
-	// stays self-contained when the project file later changes.
+	// stays self-contained when the project file later changes. The web viewer sets both to that
+	// snapshot.
 	ProfileSource string
 }
 
@@ -124,7 +128,7 @@ func parseArgs(args []string) (options, error) {
 	p := flags.NewParser(&o, flags.HelpFlag|flags.PassDoubleDash)
 	p.SubcommandsOptional = true // a plain `revmux --task pr-123` carries no command word
 	// the back-pointers are only how each Execute records the selection during this parse
-	o.Config.opts, o.New.opts, o.InitCmd.opts, o.Stats.opts, o.Cleanup.opts = &o, &o, &o, &o, &o
+	o.Config.opts, o.New.opts, o.InitCmd.opts, o.Stats.opts, o.Cleanup.opts, o.Web.opts = &o, &o, &o, &o, &o, &o
 	if _, err := p.ParseArgs(args); err != nil {
 		return o, fmt.Errorf("parse arguments: %w", err)
 	}
@@ -388,6 +392,35 @@ func (o options) resolveContext() (reviewContext, error) {
 	}
 	if rc.WorkDir, err = o.workDir(); err != nil {
 		return reviewContext{}, err
+	}
+	return rc, nil
+}
+
+// viewContext names the files of a round someone wants to look at, whether or not a review could run on
+// them. Scope is set even when the file is missing, so the reader is told. An inherited profile is the
+// round's own snapshot, since the project file may have changed after the review.
+func (o options) viewContext() (reviewContext, error) {
+	if err := o.checkNames(); err != nil {
+		return reviewContext{}, err
+	}
+	dir, err := o.taskDir()
+	if err != nil {
+		return reviewContext{}, err
+	}
+	round := filepath.Join(dir, o.Run)
+	if roundErr := o.checkRound(round); roundErr != nil {
+		return reviewContext{}, roundErr
+	}
+
+	input := filepath.Join(round, task.InputDir)
+	rc := reviewContext{TaskDir: dir, InputDir: input, Scope: filepath.Join(input, task.ScopeFile)}
+	snapshot := filepath.Join(round, task.ProfileSnapshotFile)
+	if _, statErr := os.Lstat(snapshot); statErr == nil {
+		rc.Profile, rc.ProfileSource = snapshot, snapshot
+	}
+	context := filepath.Join(input, task.ContextDir)
+	if _, statErr := os.Lstat(context); !errors.Is(statErr, fs.ErrNotExist) {
+		rc.Context = context
 	}
 	return rc, nil
 }

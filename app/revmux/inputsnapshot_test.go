@@ -28,6 +28,8 @@ func TestInputSnapshotter_load(t *testing.T) {
 	require.Len(t, docs, 4, "no profile was supplied, so it costs no tab")
 	assert.Equal(t, []string{"scope", "goal", "a.md", "nested/b.json"},
 		[]string{docs[0].Label, docs[1].Label, docs[2].Label, docs[3].Label})
+	assert.Equal(t, []string{"scope", "goal", "input/context/a.md", "input/context/nested/b.json"},
+		[]string{docs[0].Name, docs[1].Name, docs[2].Name, docs[3].Name})
 	assert.Equal(t, "input/scope.md", docs[0].Path)
 	assert.Equal(t, "# Scope\nreview it", docs[0].Content)
 	assert.True(t, docs[0].Markdown)
@@ -69,6 +71,37 @@ func TestInputSnapshotter_projectProfileKeepsItsTab(t *testing.T) {
 	assert.Equal(t, "profile", docs[1].Label)
 	assert.Equal(t, task.ProfileSnapshotFile, docs[1].Path, "labeled by where the bytes really came from")
 	assert.Equal(t, "# project calibration", docs[1].Content)
+}
+
+func TestInputSnapshotter_within(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks requires privileges on Windows")
+	}
+	round, outside := t.TempDir(), filepath.Join(t.TempDir(), "secret.md")
+	require.NoError(t, os.WriteFile(outside, []byte("private"), 0o600))
+	contextDir := filepath.Join(round, task.ContextDir)
+	require.NoError(t, os.MkdirAll(contextDir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(contextDir, "a.md"), []byte("inside"), 0o600))
+	require.NoError(t, os.Symlink(outside, filepath.Join(contextDir, "b.md")))
+	require.NoError(t, os.Symlink(filepath.Join(contextDir, "a.md"), filepath.Join(contextDir, "c.md")))
+	require.NoError(t, os.Symlink(outside, filepath.Join(round, task.GoalFile)))
+	rc := reviewContext{InputDir: round, Scope: filepath.Join(round, task.ScopeFile), Context: contextDir}
+
+	contained := newInputSnapshotter()
+	contained.within = round
+	docs := contained.load(rc)
+	require.Len(t, docs, 5)
+	assert.Contains(t, docs[0].Notice, "cannot read", "a missing file is not reported as a link")
+	for _, i := range []int{1, 3} {
+		assert.Empty(t, docs[i].Content)
+		assert.Equal(t, "a link to a file outside the round, not shown", docs[i].Notice)
+	}
+	assert.Equal(t, "inside", docs[2].Content)
+	assert.Equal(t, "inside", docs[4].Content)
+
+	docs = newInputSnapshotter().load(rc)
+	assert.Equal(t, "private", docs[1].Content, "the TUI shows what the agents read")
+	assert.Equal(t, "private", docs[3].Content)
 }
 
 func TestInputSnapshotter_limits(t *testing.T) {

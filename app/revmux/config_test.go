@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +38,7 @@ func TestParseArgs_defaults(t *testing.T) {
 	assert.Equal(t, 6, o.VerifyGroups)
 	assert.Equal(t, "dir", o.VerifyGroupBy, "a code review groups by directory unless the caller says otherwise")
 	assert.Equal(t, "./.revmux/tasks", o.TasksDir)
+	assert.Equal(t, 5*time.Minute, o.WebIdle)
 	assert.Equal(t, "comprehensive", o.Profile)
 	assert.Equal(t, 0, o.MinConfidence)
 }
@@ -149,6 +151,7 @@ func TestParseArgs_knobOriginsNameTheWinningLayer(t *testing.T) {
 		"stagger-delay":   originDefault,
 		"tasks-dir":       originDefault,
 		"auto-exit":       originDefault,
+		"web-idle":        originDefault,
 		"verify-group-by": originDefault,
 		"codex-sandbox":   originDefault,
 	}
@@ -306,7 +309,8 @@ func TestKnobNames_iniNameMatchesLongName(t *testing.T) {
 		assert.NotEmpty(t, f.Tag.Get("default"), "field %s: a knob with no default resolves to a zero value", f.Name)
 	}
 	assert.Equal(t, []string{"idle-timeout", "hard-timeout", "stagger-delay", "max-parallel",
-		"verify-groups", "verify-group-by", "tasks-dir", "auto-exit", "profile", "codex-sandbox"}, knobNames())
+		"verify-groups", "verify-group-by", "tasks-dir", "auto-exit", "web-idle",
+		"profile", "codex-sandbox"}, knobNames())
 }
 
 func TestResolveContext_shapes(t *testing.T) {
@@ -816,6 +820,78 @@ func readFile(t *testing.T, path string) string {
 	data, err := os.ReadFile(path) //nolint:gosec // path built from t.TempDir
 	require.NoError(t, err)
 	return string(data)
+}
+
+func TestOptions_viewContext(t *testing.T) {
+	view := func(root string) (reviewContext, error) {
+		return options{Task: "pr-1", Run: testRun, TasksDir: root}.viewContext()
+	}
+
+	t.Run("a round no review could run on is still shown", func(t *testing.T) {
+		root := t.TempDir()
+		input := roundInput(t, root, "pr-1")
+		rc, err := view(root)
+		require.NoError(t, err)
+		assert.Equal(t, reviewContext{TaskDir: filepath.Join(root, "pr-1"), InputDir: input,
+			Scope: filepath.Join(input, task.ScopeFile)}, rc)
+	})
+
+	t.Run("an inherited profile is the round's snapshot, never the project file", func(t *testing.T) {
+		project := filepath.Join(isolate(t), projectDirName)
+		require.NoError(t, os.MkdirAll(project, 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(project, task.ProfileFile), []byte("changed since"), 0o600))
+		root := t.TempDir()
+		round := filepath.Dir(roundInput(t, root, "pr-1", task.ScopeFile))
+
+		rc, err := view(root)
+		require.NoError(t, err)
+		assert.Empty(t, rc.Profile)
+
+		snapshot := filepath.Join(round, task.ProfileSnapshotFile)
+		require.NoError(t, os.MkdirAll(filepath.Dir(snapshot), 0o750))
+		require.NoError(t, os.WriteFile(snapshot, []byte("as reviewed"), 0o600))
+		rc, err = view(root)
+		require.NoError(t, err)
+		assert.Equal(t, snapshot, rc.Profile)
+		assert.Equal(t, snapshot, rc.ProfileSource)
+	})
+
+	t.Run("a profile snapshot that is no file costs its tab, not the round", func(t *testing.T) {
+		root := t.TempDir()
+		round := filepath.Dir(roundInput(t, root, "pr-1", task.ScopeFile))
+		require.NoError(t, os.MkdirAll(filepath.Join(round, task.ProfileSnapshotFile), 0o750))
+		rc, err := view(root)
+		require.NoError(t, err)
+		docs := newInputSnapshotter().load(rc)
+		require.Len(t, docs, 2)
+		assert.Equal(t, "not a regular file", docs[1].Notice)
+	})
+
+	t.Run("an unreadable prompts directory leaves the round's own profile", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("needs a directory permission that binds this user")
+		}
+		root := t.TempDir()
+		input := roundInput(t, root, "pr-1", task.ScopeFile, task.ProfileFile)
+		prompts := filepath.Dir(filepath.Join(filepath.Dir(input), task.ProfileSnapshotFile))
+		require.NoError(t, os.Mkdir(prompts, 0o000))
+		rc, err := view(root)
+		require.NoError(t, err)
+		docs := newInputSnapshotter().load(rc)
+		require.Len(t, docs, 2)
+		assert.Equal(t, "content of profile.md", docs[1].Content)
+	})
+
+	t.Run("a context that cannot be listed costs its tab, not the round", func(t *testing.T) {
+		root := t.TempDir()
+		input := roundInput(t, root, "pr-1", task.ScopeFile, task.ContextDir)
+		rc, err := view(root)
+		require.NoError(t, err)
+		assert.Equal(t, filepath.Join(input, task.ContextDir), rc.Context)
+		docs := newInputSnapshotter().load(rc)
+		require.Len(t, docs, 2)
+		assert.Contains(t, docs[1].Notice, "cannot read")
+	})
 }
 
 func TestResolveContext_projectProfileFallback(t *testing.T) {
