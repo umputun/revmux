@@ -51,6 +51,7 @@ installing the plugin so the marketplace package is the only one Codex loads.
 /revmux final              the pre-merge profile, nothing below major
 /revmux lenses docs,impl   a composed lens set
 /revmux watch              run with the TUI in a terminal overlay
+/revmux web                run in the background and get a link to a local web page
 ```
 
 The skill resolves the scope, opens a round with `revmux new`, writes the context at the paths it

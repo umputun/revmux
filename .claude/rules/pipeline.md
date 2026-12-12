@@ -280,6 +280,8 @@ second subscriber, and with no bar the renderer reads `Events()` directly.
 
 - A blocked renderer must never stall the pipeline. Buffer, and drop or coalesce rather than block.
 - Every new `EventKind` needs a case in **both** renderers, or it is invisible in one of them.
+  The web page is a third place that needs one: it reads `events.jsonl` rather than this channel, in
+  `app/web/run.go`.
 - Events carry the agent name so the TUI can route them without inferring anything.
 - Executor activity reaches the channel through a small unexported adapter satisfying `executor.EventSink`.
   Do not make `Pipeline` itself satisfy that interface — it forces an exported method whose only

@@ -349,7 +349,8 @@ cover both.
 ### Events
 
 - Events carry the agent name; route on that, never infer an owner from message content.
-- A new `EventKind` needs a case here **and** in the plain renderer, or it is invisible in one of them.
+- A new `EventKind` needs a case here, in the plain renderer **and** in `app/web/run.go`, or it is invisible
+  in one of them.
 - The model must tolerate events for an agent it has not seen yet and events arriving after an agent finished.
   Ordering across concurrent agents is not guaranteed.
 - Never block on the event channel inside `Update` — a slow render must not stall the pipeline.

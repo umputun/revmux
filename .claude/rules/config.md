@@ -48,7 +48,7 @@ config's other keys.
 ### What belongs in the config file
 
 Runtime knobs only: `idle-timeout`, `hard-timeout`, `stagger-delay`, `max-parallel`, `verify-groups`,
-`verify-group-by`, `tasks-dir`, `auto-exit`, `profile`, `codex-sandbox`.
+`verify-group-by`, `tasks-dir`, `auto-exit`, `web-idle`, `profile`, `codex-sandbox`.
 The key is the long flag name verbatim, hyphens included — that is what `ini-name` is set to, and it is what
 makes the key guessable from `--help`.
 
@@ -169,8 +169,9 @@ Three copies of one security-relevant rule are three chances for one of them to 
 drifts is the one nobody re-reads.
 
 **`task.CheckContained` is the single definition of the containment check, for exactly the same reason.**
-`options.taskDir` applies it to the task directory a review reads, which is the one place a path *string*
-is all there is.
+`options.taskDir` applies it to the task directory a review reads, and the input snapshotter applies it to
+each file `revmux web` shows, with the round as the root.
+Those are the two places a path *string* is all there is.
 Two `EvalSymlinks`-plus-prefix implementations of one security-relevant rule are the same drift risk the
 name rule is consolidated against; do not inline a second one.
 **Nothing that writes uses it.** A resolve followed by a write is two operations, and the rename in
@@ -403,6 +404,8 @@ Both forms are archived regardless of the flag, so the choice affects stdout alo
 The subcommands share `2` for their own tool errors — a `revmux stats --task` naming no task under the root,
 a tasks root or task directory that will not read, an unwritable `./.revmux/` under `revmux init` — and none
 of them can exit `1`: there is no report, so there is no threshold to be above.
+`revmux web` exits `0` on `SIGINT` and `SIGTERM` as well as on its idle limit: each is how a viewer normally
+ends, and nothing is lost when it does.
 
 Two of those deserve spelling out, because the obvious implementation gets both wrong.
 
@@ -715,6 +718,22 @@ apart. Do not add a quarantine directory, a rename-then-purge commit point, or a
 having been checked is not containment for an operation that walks a whole tree, and the check-then-remove
 window is the one the roots exist to close.
 
-**Those five subcommands are the only carve-outs in "stdout belongs to the report", along with `--init` and
-`--version`.** None of them runs a pipeline, so there is no report to collide with and no TUI to gate; every
-one of them prints and exits before either exists.
+### `revmux web`
+
+`revmux web --task <id> --run <name>` serves one round as a local page, prints `{"url": "…"}` once the port is
+bound, and keeps serving.
+The address carries the key to the page, so it goes to stdout and nowhere else: not to stderr, not to a file.
+It requires `--run`, declares no flag of its own for the reason `revmux stats` does not, and refuses a
+`--web-idle` of zero or less, which would stop it at its first check.
+
+**It resolves the round through `options.viewContext`, not `resolveContext`.**
+A review refuses a round it cannot run on; a viewer has to open that round and say what is wrong with it.
+So a missing scope, an unreadable `context/` or a profile snapshot that is no file costs its own tab.
+An inherited profile comes from the round's `prompts/input-profile.md` and never from the project file, which
+may have changed since the review.
+
+`.claude/rules/web.md` has the page and the server.
+
+**Those six subcommands are the only carve-outs in "stdout belongs to the report", along with `--init` and
+`--version`.** None of them runs a pipeline, so there is no report to collide with and no TUI to gate.
+All but `web` print and exit; `web` prints its address and then serves.

@@ -80,6 +80,7 @@ produces a binary named `revmux`, since Go names it after the last path element.
   `./.revmux/` and print what is in it
 - `app/revmux/statscmd.go` — the `revmux stats` subcommand, which prints the corpus `app/archive` aggregates
 - `app/revmux/cleanupcmd.go` — the `revmux cleanup` subcommand, the one thing in revmux that removes anything
+- `app/revmux/webcmd.go` — the `revmux web` subcommand, which prints the address of one round's page and serves it
 - `app/revmux/treewriter.go` — the one materializer `revmux init` and `--dump-defaults` both write prompt files
   through, contained by an `os.Root` on its destination
 - `app/revmux/artifacts.go` — the artifacts `package main` owns: `manifest.json`, `report.md`, `findings.json`
@@ -95,8 +96,10 @@ produces a binary named `revmux`, since Go names it after the last path element.
   empty-block cases have one implementation rather than two that drift
 - `app/archive/` — one round's artifacts, written into `<task>/<round>/` beside the caller's `input/`,
   and — in `stats.go` and `collect.go` — the corpus read back out of them, aggregated across every round
-  of every task under the tasks root
+  of every task under the tasks root, and — in `reader.go` — one round read while a review writes it
 - `app/ui/` — bubbletea TUI, single `Model` with state grouped into sub-structs, files split by concern
+- `app/web/` — the page `revmux web` serves: one round folded from its files, with the templates, the styles and
+  the vendored htmx embedded
 - `app/*/mocks/` — moq-generated, never edited by hand
 
 `.claude-plugin/` and `plugins/codex/` ship the **caller** as a skill, one tree per harness.
@@ -378,18 +381,18 @@ The fix-and-re-review loop lives in the caller, which re-runs revmux against the
 
 **Findings go to stdout as JSON, everything else to tty/stderr.**
 revmux is driven by a caller model that parses what comes back, so the machine shape is the default and
-`--markdown` opts into the rendered one. The two human-facing renderings are the TUI, on screen while
+`--markdown` opts into the rendered one. The two human-facing renderings a review makes are the TUI, on screen while
 the run happens, and `report.md` in the archive, on disk afterwards — markdown on stdout served neither
 and had to be parsed back out by everything that did read it.
 The TUI renders to the tty, progress lines go to stderr, and only the report is written to stdout.
 That is what makes `revmux > findings.json` work with the TUI running at the same time.
 Never print a status message, warning or banner to stdout.
 Gate the TUI on the tty being openable — never on stdout being a TTY, which is false whenever the report is redirected.
-The only exceptions are the five subcommands — `revmux config`, `revmux new`, `revmux init`,
-`revmux stats` and `revmux cleanup` — plus `--init`, which is the flag spelling of one of them, and
-`--version`.
-All of them print on stdout and exit before any pipeline, archive or TUI exists, so there is no report for
-any of them to collide with.
+The only exceptions are the six subcommands — `revmux config`, `revmux new`, `revmux init`,
+`revmux stats`, `revmux cleanup` and `revmux web` — plus `--init`, which is the flag spelling of one of them,
+and `--version`.
+None of them runs a pipeline, so there is no report for any of them to collide with.
+All but `web` print and exit; `web` prints its address and then serves.
 Each writes it from `runOpts` through the injected writer rather than from its own `Execute`, which go-flags
 calls during parsing while stdout is still the real `os.Stdout` and nothing can capture it.
 
@@ -486,10 +489,10 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   fixtures in `app/prompt` and `app/pipeline` tests. The parsed form reaches `AgentSpec`, `Stage` and
   `RunnerSpec` as three separate fields, so nothing downstream of the parser changes — which is what keeps
   `revmux config`, `manifest.json` and `finding.SourceStat` out of that list.
-- A new pipeline `EventKind` needs a case in `app/revmux/progress.go` **and** in the TUI — in `agentState.track`
+- A new pipeline `EventKind` needs a case in `app/revmux/progress.go`, in `app/web/run.go` **and** in the TUI — in `agentState.track`
   for an agent-scoped kind, or in `Model.apply` for one that is not, since `apply` dispatches everything
   else to `track` and both switches end in a `default` that renders nothing.
-  **Renaming one needs `app/archive` as a third site.** `collect.go` reads `events.jsonl` back through a
+  **Renaming one needs `app/archive` as another site.** `collect.go` reads `events.jsonl` back through a
   local partial struct that spells `"agent_retried"` itself, rather than importing the orchestrator into
   the artifact package, so a rename that misses it compiles, passes and silently reports every agent's
   retry count as zero — which reads as supervision never having to intervene.
@@ -502,9 +505,9 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   so renaming that field in `app/revmux/artifacts.go` compiles and passes and leaves every task reporting no
   `last_run` — which reads as a corpus of reviews that never completed.
 - A new subcommand needs: the `options` field with its `command:` tag, the `show*` selection field, the
-  back-pointer in `parseArgs`, and the case in `run()`. Then seven places enumerate the set literally and go
+  back-pointer in `parseArgs`, and the case in `runOpts.command`. Then seven places enumerate the set literally and go
   stale silently — the stdout carve-out above, the same list in `.claude/rules/config.md`, the
-  "all five print JSON" sentence plus the table in README, the subcommand table in `site/reference.html`,
+  sentence over the subcommand table in README plus the table itself, the subcommand table in `site/reference.html`,
   the per-command sections and their sidebar entries in `site/docs.html`, the project-structure list in this
   file, and the subcommand sections in **both** skill trees.
 - A new lens file needs an entry in at least one shipped profile, or nothing will ever run it.
@@ -708,5 +711,6 @@ Detailed per-subsystem engineering notes live in `.claude/rules/*.md`, each scop
 - `.claude/rules/pipeline.md` — the three-stage contract, degrade policy, stagger, event channel
 - `.claude/rules/prompts.md` — front matter, roster resolution, lens composition, config precedence
 - `.claude/rules/tui.md` — bubbletea conventions and the lipgloss/ANSI traps
+- `.claude/rules/web.md` — the `revmux web` page: its one feed, the round's states, what protects it, the approved look
 - `.claude/rules/config.md` — go-flags plus INI, flag description style, context resolution
 - `.claude/rules/testing.md` — fixtures, mocks, and why no test may spawn a real model

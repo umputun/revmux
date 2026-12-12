@@ -111,6 +111,7 @@
         <a href="#init">revmux init</a>
         <a href="#stats">revmux stats</a>
         <a href="#cleanup">revmux cleanup</a>
+        <a href="#web">revmux web</a>
         <b>around it</b>
         <a href="#skills">agent skills</a>
         <a href="#development">development</a>
@@ -147,7 +148,7 @@
           <a href="#skills">shipped skill</a> does the rest: it works out what is under review, gathers the
           context, writes the round, launches revmux, reads the report back and acts on it. To that agent
           revmux is a black box with a stable contract, context in and a verified report out, which is why the
-          report is JSON by default and why every subcommand answers in JSON too. Running it by hand works
+          report is JSON by default and why the subcommands answer in JSON too. Running it by hand works
           exactly the same way and is how the pages here describe it, but it is not the usual path.
         </p>
         <p>
@@ -901,6 +902,7 @@ receives, including what counts as critical, major and minor here.</pre>
               <tr><td>--verify-group-by</td><td>dir</td><td class="prose">key verifier groups by directory or by the agent that raised the finding</td></tr>
               <tr><td>--tasks-dir</td><td>./.revmux/tasks</td><td class="prose">root directory holding task directories</td></tr>
               <tr><td>--auto-exit</td><td>0s</td><td class="prose">close the terminal UI this long after the report arrives; 0 never closes it</td></tr>
+              <tr><td>--web-idle</td><td>5m</td><td class="prose">stop the web viewer this long after the review ended with no page open; zero or less is refused</td></tr>
               <tr><td>--codex-sandbox</td><td>read-only</td><td class="prose">sandbox codex agents run their commands under: read-only, workspace-write or danger-full-access. danger-full-access is for a container that is itself the isolation boundary, where codex&#39;s own bubblewrap sandbox cannot start, so every command fails before it runs while the agent still returns schema-valid empty findings</td></tr>
               <tr><td>--profile</td><td>comprehensive</td><td class="prose">profile naming the roster to run</td></tr>
             </tbody>
@@ -1001,7 +1003,8 @@ receives, including what counts as critical, major and minor here.</pre>
         </div>
         <p>
           The subcommands use the same <code>2</code> for their own tool errors and never exit <code>1</code>:
-          there is no report and so no threshold to be above. A run that exits <code>2</code> usually leaves no
+          there is no report and so no threshold to be above. <code>revmux web</code> exits <code>0</code> when its
+          time is up and when it is interrupted, since both are how it normally ends. A run that exits <code>2</code> usually leaves no
           report, the exception being a failure writing the report to stdout, which happens after the round is
           archived.
         </p>
@@ -1398,6 +1401,37 @@ receives, including what counts as critical, major and minor here.</pre>
           </p>
         </div>
 
+        <h2 id="web">revmux web <a class="anchor" href="#web">#</a></h2>
+        <p>
+          <code>revmux web --task &lt;id&gt; --run &lt;name&gt;</code> shows one round as a web page: every agent
+          with what it is doing, the log, the round's inputs, and the findings once the report is in. It is for
+          a review running in the background, where there is no terminal to draw the TUI in, and it opens a
+          finished round just as well.
+        </p>
+        <pre class="code"><span class="c-amber">$</span> revmux web --task pr-123 --run 01-initial
+{
+  "url": "http://127.0.0.1:53127/K7Q2M5XJ4TWN6RBZC3HVDYPA5E/"
+}</pre>
+        <p>
+          The command prints the address and keeps serving, so run it in the background. It is a process of its
+          own: start it before, during or after the review, and stopping it never touches the review. An open
+          page updates every second while the review runs and moves to the findings when they arrive, unless you
+          have picked another tab.
+        </p>
+        <p>
+          It stops <code>--web-idle</code> after the review ended or a page last asked for an update, whichever is
+          later, <code>5m</code> by default. An open page keeps asking, so it stays up. Before the review starts
+          the limit is ten minutes instead. The same command opens the round again, at a new address.
+        </p>
+        <div class="note">
+          <p>
+            <b>The page only reads.</b> The server listens on <code>127.0.0.1</code> alone, and its address carries
+            a random key, so treat the address as private to you. The page has no control over the review and
+            shows nothing from outside the round: an input that is a link to a file elsewhere gets a notice
+            instead of that file's text.
+          </p>
+        </div>
+
         <h2 id="skills">Agent skills <a class="anchor" href="#skills">#</a></h2>
         <p>
           revmux is built to be driven by a caller model, and the repository ships that caller as a skill for
@@ -1471,7 +1505,9 @@ receives, including what counts as critical, major and minor here.</pre>
         </dl>
         <p>
           The launcher exists because an agent's shell has no tty, so the TUI never appears there. The overlay
-          is how a user watches a review happen; everything else about the run is identical. It forwards
+          is how a user watches a review happen; everything else about the run is identical. Asked for the web
+          view, the skill runs the review in the background and gives the user the address
+          <a href="#web"><code>revmux web</code></a> prints. The launcher forwards
           <code>PATH</code> into the overlay deliberately, since revmux spawns <code>claude</code> and
           <code>codex</code> itself and an overlay shell inherits an environment that predates the user's shell
           rc files. <code>ANTHROPIC_API_KEY</code> is not forwarded, since an <code>env KEY=VAL</code> prefix

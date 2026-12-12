@@ -147,6 +147,7 @@
               <tr><td>--verify-group-by=&lt;k&gt;</td><td>dir</td><td class="prose"><code>dir</code> or <code>source</code>. Also a config key</td></tr>
               <tr><td>--tasks-dir=&lt;dir&gt;</td><td>./.revmux/tasks</td><td class="prose">root directory holding task directories. Also a config key</td></tr>
               <tr><td>--auto-exit=&lt;d&gt;</td><td>0s</td><td class="prose">close the terminal UI this long after the report arrives; 0 never closes it. Also a config key</td></tr>
+              <tr><td>--web-idle=&lt;d&gt;</td><td>5m</td><td class="prose">stop the web viewer this long after the review ended with no page open; zero or less is refused. Also a config key</td></tr>
               <tr><td>--codex-sandbox=&lt;mode&gt;</td><td>read-only</td><td class="prose">sandbox codex agents run their commands under: read-only, workspace-write or danger-full-access. danger-full-access is for a container that is itself the isolation boundary, where codex&#39;s own bubblewrap sandbox cannot start. Also a config key</td></tr>
               <tr><td>--profile=&lt;name&gt;</td><td>comprehensive</td><td class="prose">profile naming the roster to run. Also a config key</td></tr>
               <tr><td>--config-dir=&lt;dir&gt;</td><td>~/.config/revmux</td><td class="prose">directory holding the config file and the prompt tree</td></tr>
@@ -159,7 +160,7 @@
 
         <h2 id="knobs">Config keys <a class="anchor" href="#knobs">#</a></h2>
         <p>
-          The nine runtime knobs above also read from <code>./.revmux/config</code> and
+          The runtime knobs above also read from <code>./.revmux/config</code> and
           <code>~/.config/revmux/config</code>, under the same name as the flag, in INI format. Command line
           wins, then project, then user, then the default, merged per key. Every other flag is command line
           only.
@@ -178,6 +179,7 @@
               <tr><td>verify-group-by</td><td>dir</td><td class="prose"><code>dir</code> or <code>source</code></td></tr>
               <tr><td>tasks-dir</td><td>./.revmux/tasks</td><td class="prose">root directory holding task directories</td></tr>
               <tr><td>auto-exit</td><td>0s</td><td class="prose">close the terminal UI this long after the report arrives; 0 never closes it</td></tr>
+              <tr><td>web-idle</td><td>5m</td><td class="prose">stop the web viewer this long after the review ended with no page open; zero or less is refused</td></tr>
               <tr><td>codex-sandbox</td><td>read-only</td><td class="prose">sandbox codex agents run their commands under: read-only, workspace-write or danger-full-access. danger-full-access is for a container that is itself the isolation boundary, where codex&#39;s own bubblewrap sandbox cannot start</td></tr>
               <tr><td>profile</td><td>comprehensive</td><td class="prose">profile naming the roster to run</td></tr>
             </tbody>
@@ -189,7 +191,10 @@
         </p>
 
         <h2 id="subcommands">Subcommands <a class="anchor" href="#subcommands">#</a></h2>
-        <p>All print JSON on stdout and exit before any review starts. None of them ever exits <code>1</code>.</p>
+        <p>
+          All print JSON on stdout and exit before any review starts, except <code>revmux web</code>, which prints
+          its address and keeps serving. None of them ever exits <code>1</code>.
+        </p>
         <div class="scroll-x">
           <table class="tbl">
             <thead>
@@ -230,6 +235,15 @@
                 <td>revmux cleanup</td>
                 <td class="prose">
                   removes one named task and everything under it. The only command that deletes anything
+                </td>
+              </tr>
+              <tr>
+                <td>revmux web</td>
+                <td class="prose">
+                  serves the round named by <code>--task</code> and <code>--run</code> as a web page on
+                  <code>127.0.0.1</code>. Prints <code>{"url": "..."}</code>, then serves until
+                  no page has asked for an update for <code>--web-idle</code> after the review ended, or for ten
+                  minutes before it starts. Exits <code>0</code> then and when interrupted. Reads only
                 </td>
               </tr>
             </tbody>
@@ -500,8 +514,9 @@ claude/opus:hgih         <span class="c-crimson">refused: not an effort</span></
                 <td class="prose">
                   tool error: bad config, unreadable prompt tree, an omitted <code>--run</code>, a round with no
                   <code>input/</code> or an empty <code>scope.md</code>, a round that already ran or is being
-                  written by another run, an unwritable artifact, every source degraded, or a delivered
-                  <code>SIGINT</code> or <code>SIGTERM</code>
+                  written by another run, an unwritable artifact, every source degraded, or a
+                  <code>SIGINT</code> or <code>SIGTERM</code> delivered to a review. <code>revmux web</code> exits
+                  <code>0</code> on either signal
                 </td>
               </tr>
             </tbody>

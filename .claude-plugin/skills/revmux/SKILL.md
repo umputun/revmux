@@ -1,7 +1,7 @@
 ---
 name: revmux
-description: Run a supervised multi-agent code review by composing a task directory and driving the revmux CLI, then report or act on the findings it returns. revmux spawns and watches parallel claude, codex, agy and opencode subprocesses with stall detection, retry, per-agent progress and a full run archive; this skill is the caller that writes the review context, launches it, reads the JSON back, and re-runs it after fixes. It also triages a filed issue, proposal or discussion instead of a diff, running a four-way panel over it — grounding, the case for, the case against, and cost — and putting the maintainer's six answers to him with the arguments behind each. It also has a self mode that reads what past rounds produced and tells the user what the record says about the review itself — which stage is filtering, which lens rates hardest, whether rounds converge — then proposes one change to the local prompt text at a time, with the number behind it. It fetches a pull request into a throwaway worktree, reviews it there and cleans up after. Also answers questions about revmux itself — profiles, lenses, task directories, flags, the JSON shape, exit codes and the run archive. Activates on "revmux", "run revmux", "multi-agent review", "supervised review", "review with revmux", "revmux this branch", "revmux the last commit", "revmux pr 123", "revmux this PR", "review PR 123 with revmux", "run a revmux round", "re-review after fixes", "revmux it and show me", "revmux this, I want to watch", "run it visible", "show me the review", "triage this", "triage issue 123", "is this worth doing", "should we accept this", "should I close this", "revmux self", "self-improve revmux", "tune revmux", "revmux profiles", "revmux lenses", "what does revmux return", "revmux exit codes", "revmux task directory".
-argument-hint: 'optional: what to review ("pr 123", "issue 123", a ref, a path), plus "show me" / "focused" / "final" / "triage" / "loop" / "lenses a,b"'
+description: Run a supervised multi-agent code review by composing a task directory and driving the revmux CLI, then report or act on the findings it returns. revmux spawns and watches parallel claude, codex, agy and opencode subprocesses with stall detection, retry, per-agent progress and a full run archive; this skill is the caller that writes the review context, launches it, reads the JSON back, and re-runs it after fixes. It also triages a filed issue, proposal or discussion instead of a diff, running a four-way panel over it — grounding, the case for, the case against, and cost — and putting the maintainer's six answers to him with the arguments behind each. It also has a self mode that reads what past rounds produced and tells the user what the record says about the review itself — which stage is filtering, which lens rates hardest, whether rounds converge — then proposes one change to the local prompt text at a time, with the number behind it. It fetches a pull request into a throwaway worktree, reviews it there and cleans up after. Also answers questions about revmux itself — profiles, lenses, task directories, flags, the JSON shape, exit codes and the run archive. Activates on "revmux", "run revmux", "multi-agent review", "supervised review", "review with revmux", "revmux this branch", "revmux the last commit", "revmux pr 123", "revmux this PR", "review PR 123 with revmux", "run a revmux round", "re-review after fixes", "revmux it and show me", "revmux this, I want to watch", "run it visible", "show me the review", "revmux web", "show the review in the browser", "web view of the review", "triage this", "triage issue 123", "is this worth doing", "should we accept this", "should I close this", "revmux self", "self-improve revmux", "tune revmux", "revmux profiles", "revmux lenses", "what does revmux return", "revmux exit codes", "revmux task directory".
+argument-hint: 'optional: what to review ("pr 123", "issue 123", a ref, a path), plus "show me" / "web" / "focused" / "final" / "triage" / "loop" / "lenses a,b"'
 allowed-tools: [Bash, Read, Edit, Write, Grep, Glob, Agent, AskUserQuestion, Monitor, TaskStop]
 ---
 
@@ -25,6 +25,8 @@ Where a reference writes `<the absolute path this session resolved for scripts/�
 - "another revmux round", "re-review after fixes"
 - "show me", "I want to watch", "run it visible", "in an overlay" — the overlay form in Step 4, which
   puts the TUI on screen. Any of these with a review request means overlay; alone they are not a trigger
+- "web view", "in the browser", "revmux web" — the web form in Step 4. It wins over the overlay: "show me the
+  review in the browser" is the web form, a bare "show me" is not
 - "revmux loop", "loop it", "keep going until clean" — the review-fix loop, `references/loop.md`
 - "revmux self", "self-improve revmux", "tune revmux" — self mode, `references/self.md`, which reviews nothing
 - questions about revmux: "revmux profiles", "what lenses are there", "revmux exit codes". Answer them
@@ -43,9 +45,9 @@ harness's own question tool, that is the same tool.
 **1. Exit `1` means findings were reported — a success.** `0` none, `1` findings, `2` tool error.
 Never treat `1` as failure. Never re-run on it.
 
-**2. Run it in the background.** Redirect stdout to a file, wait for the completion notification. Do not
-poll, do not sleep-and-check. Applies to the overlay launcher too. Watching the round's event log is not
-polling.
+**2. Run the review in the background.** Redirect its stdout to a file, wait for its completion notification. Do
+not poll, do not sleep-and-check. Applies to the overlay launcher too. Watching the round's event log is not
+polling. The web viewer is not the review: never redirect it, never wait for it to end.
 
 **3. Check `sources.degraded` before believing the findings.** If `expected != reported` the review is
 partial. Say so. Never report "no findings" from a degraded run as "the code is clean".
@@ -184,9 +186,9 @@ A triage subject needs `--no-synthesis --verify-group-by source`, `references/tr
 agent and drops the codex peer, losing every cross-source confidence boost. Prefer a profile unless narrowing is
 specifically wanted.
 
-### Step 4: Run it — headless or overlay
+### Step 4: Run it — headless, overlay or web view
 
-Both return the same report on stdout and the same exit code.
+All return the same report on stdout and the same exit code.
 
 **Headless — the default:**
 
@@ -237,7 +239,19 @@ screen" and "Exit codes". Do not pass `--no-tui`; the script rejects it.
 - its exit codes: `0`/`1`/`2` are revmux's, `3` is a launcher failure: check the round's archive
   before retrying and recover a completed report; `127` is revmux not installed.
 
-**Choose headless** unless the user asked to watch or is clearly at the terminal.
+**Web view — only when the user asks for the web view or the browser:**
+
+```bash
+revmux web --task <id> --run <name> --tasks-dir <absolute tasks root> [--config-dir <dir>]
+```
+
+This is the headless form with a page beside it: launch the review headless, then this as a separate
+background Bash job. Read `url` from that job's output file while it runs, and give the user the link at once, in
+place of the `tail -f` line. Then wait for the review only. If no `url` comes, give the log path as usual and
+let the review go on. The viewer ends by itself some time after the review; its notification needs no message.
+`references/invocation.md`, "`revmux web`".
+
+**Choose headless** unless the user asked to watch or is clearly at the terminal. "Show me" is the overlay.
 
 **If the launcher dies after a run completed, the report is not lost** — it is in the round directory as
 `findings.json` and `report.md`. Read from there rather than re-running.

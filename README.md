@@ -334,7 +334,8 @@ the roster keys, the model grammar and what each of the thirteen lenses looks fo
 
 ## Subcommands
 
-All five print JSON on stdout and exit before any review starts.
+All of them print JSON on stdout and exit before any review starts, except `revmux web`: it prints its address and
+keeps serving.
 
 | command | does |
 |---|---|
@@ -343,6 +344,7 @@ All five print JSON on stdout and exit before any review starts.
 | `revmux init` | copies each prompt file down from the layer that won it, reporting which one that was, and writes the config from the shipped template |
 | `revmux stats` | arithmetic over the archive: per agent, per lens, per stage and per task |
 | `revmux cleanup` | removes one named task and everything under it, the only command that deletes anything |
+| `revmux web` | shows one round as a local web page, live while the review runs and afterwards from the archive |
 
 ## Terminal UI
 
