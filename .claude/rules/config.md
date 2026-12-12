@@ -396,9 +396,9 @@ Both forms are archived regardless of the flag, so the choice affects stdout alo
 
 - `0` — no findings above the threshold
 - `1` — findings above the threshold
-- `2` — tool error: bad config, unreadable prompt tree, an omitted `--run`, a round with no `input/` or an
-  empty `scope.md`, a round that has already run or is held by a live run, an unwritable run artifact,
-  **every source degraded**, or a delivered `SIGINT` or `SIGTERM` in any stage
+- `2` — tool error: an unknown word or flag, bad config, unreadable prompt tree, an omitted `--run`, a round
+  with no `input/` or an empty `scope.md`, a round that has already run or is held by a live run, an
+  unwritable run artifact, **every source degraded**, or a delivered `SIGINT` or `SIGTERM` in any stage
 
 `1` is a normal outcome, not a failure. Callers script against this, so do not repurpose these values.
 
@@ -497,6 +497,8 @@ and a directory listing. `revmux config` prints it as JSON on stdout and exits `
 It is a **subcommand**, not another meta flag, because that is what a caller types and what `--help` then
 documents. Register it with `go-flags` and set `parser.SubcommandsOptional = true` so a bare
 `revmux --task pr-123` keeps working with no command word.
+That setting also makes go-flags hand back a word it does not know rather than refuse it, so `parseArgs` refuses
+any leftover itself: otherwise a typo such as `revmux stat --task pr-123 --run 01` starts a review.
 
 **It reports what resolved, never what is embedded.** A user who overrode one lens and added another must
 see his own tree, or the catalog describes a review that will not happen. For the same reason every runtime

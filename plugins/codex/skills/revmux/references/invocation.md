@@ -271,10 +271,10 @@ caller is told not to re-run on `1`.
 the most common way to misuse revmux: a caller treats nonzero as an error, discards a complete report,
 and re-runs a fifteen-minute review to get the same answer.
 
-Exit `2` covers: bad config, an unreadable prompt tree, an omitted `--run`, a round with no `input/` or
-an empty `scope.md`, a round that has already run, an unwritable run artifact, and the case where every
-source degraded. It also covers a delivered `SIGINT`/`SIGTERM`. On `2`, read stderr — the message names
-which of these it was.
+Exit `2` covers: an unknown word or flag on the command line, bad config, an unreadable prompt tree, an
+omitted `--run`, a round with no `input/` or an empty `scope.md`, a round that has already run, an
+unwritable run artifact, and the case where every source degraded. It also covers a delivered
+`SIGINT`/`SIGTERM`. On `2`, read stderr — the message names which of these it was.
 
 The subcommands use `2` for their own tool errors and can never exit `1`, since none of them produces a
 report: a `revmux stats --task` naming no task under the tasks root, a tasks root or task directory that

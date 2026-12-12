@@ -100,11 +100,38 @@ func TestParseArgs_configSubcommand(t *testing.T) {
 		assert.False(t, o.showConfig)
 		assert.Equal(t, "pr-1", o.Task)
 	})
+}
 
-	t.Run("only the command word selects it", func(t *testing.T) {
-		o, err := parseArgs([]string{"--config-dir", cfg, "confgi"})
+func TestParseArgs_unexpectedArgument(t *testing.T) {
+	home := isolate(t)
+	cfg := filepath.Join(home, "cfg")
+
+	tests := []struct {
+		name string
+		args []string
+		word string
+	}{
+		{name: "a mistyped command", args: []string{"confgi"}, word: "confgi"},
+		{name: "a mistyped command beside a round", args: []string{"stat", "--task", "pr-1", "--run", "01"}, word: "stat"},
+		{name: "a mistyped command after the flags", args: []string{"--task", "pr-1", "--run", "01", "stat"}, word: "stat"},
+		{name: "a second word after a command", args: []string{"stats", "pr-1"}, word: "pr-1"},
+		{name: "a second task for cleanup", args: []string{"cleanup", "--task", "pr-1", "pr-2"}, word: "pr-2"},
+		{name: "a value after a boolean flag", args: []string{"--task", "pr-1", "--no-tui", "true"}, word: "true"},
+		{name: "lenses separated by a space", args: []string{"--task", "pr-1", "--lenses", "bugs", "impl"}, word: "impl"},
+		{name: "a word after the separator", args: []string{"--task", "pr-1", "--", "stat"}, word: "stat"},
+		{name: "a flag after the separator", args: []string{"--task", "pr-1", "--", "--no-tui"}, word: "--no-tui"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := parseArgs(append([]string{"--config-dir", cfg}, tt.args...))
+			require.EqualError(t, err, `unexpected argument "`+tt.word+`"`)
+		})
+	}
+
+	t.Run("a separator with nothing after it is accepted", func(t *testing.T) {
+		o, err := parseArgs([]string{"--config-dir", cfg, "--task", "pr-1", "--"})
 		require.NoError(t, err)
-		assert.False(t, o.showConfig, "a typo must not print a catalog in place of the review that was asked for")
+		assert.Equal(t, "pr-1", o.Task)
 	})
 }
 
