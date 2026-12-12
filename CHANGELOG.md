@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.6.0
+
+**New Features**
+- add `revmux web`, a local page for one review round. It follows a running review live, and opens a finished one with its findings, log and inputs. Ask the skill for the browser view and it gives you the link, for a new round or an existing one #85 @umputun
+
+**Improvements**
+- run the codex agent of the `expert` profile on gpt-6.3-astra c61fa4f
+- show every command revmux can read from a batched codex call in the progress output, not only the first #87 @umputun
+- request the longest background timeout Claude Code allows when the skill launches a review, so it does not cut a long one short #85 @umputun
+
+**Bug Fixes**
+- degrade a codex finder that returns no findings when no command started and its session records the macOS sandbox refusal. It used to count as a clean source although it had read nothing. If every source is degraded, the run exits 2 #87 @umputun
+- refuse an unknown word on the command line with exit code 2. A typo such as `revmux stat --task x --run 01` used to start a review #86 @umputun
+
 ## v0.5.0
 
 **New Features**
