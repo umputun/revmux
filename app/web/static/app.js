@@ -5,7 +5,8 @@
   let follow = log !== null;
 
   const toEnd = () => { if (follow) pane.scrollTop = pane.scrollHeight; };
-  toEnd();
+  // WebKit may run this script before the stylesheet is in, when the pane does not scroll yet
+  window.addEventListener("load", toEnd);
 
   // a link replaced between press and release loses the click, so nothing is swapped while the button
   // is down. A dragged link sends no pointerup, only dragend in WebKit, and a context menu may swallow it.

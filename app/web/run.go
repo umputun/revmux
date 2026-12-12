@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umputun/revmux/app/finding"
 	"github.com/umputun/revmux/app/pipeline"
 	"github.com/umputun/revmux/app/prompt"
 	"github.com/umputun/revmux/app/ui"
@@ -42,7 +43,7 @@ type run struct {
 	agents  []*agent
 	entries []entry
 	stages  []stage
-	found   int
+	found   []finding.Finding
 	first   time.Time
 	last    time.Time
 	over    bool // the round is final, so the newest event ends every clock
@@ -166,13 +167,13 @@ func (r *run) apply(ev pipeline.Event) {
 	a.beat = ev.At
 }
 
-// count folds a findings event into the total. A roster agent adds to it and a stage replaces it, since
-// synthesis reports again what the finders already did.
+// count folds a findings event into what the run has raised. A roster agent adds to it and a stage
+// replaces it, since synthesis reports again what the finders already did.
 func (r *run) count(ev pipeline.Event) {
 	if !r.agent(ev.Agent).rostered {
-		r.found = 0
+		r.found = nil
 	}
-	r.found += len(ev.Findings)
+	r.found = append(r.found, ev.Findings...)
 }
 
 // agent returns the named agent, adding a row for one the launch record does not name. A round with no

@@ -6,6 +6,7 @@ import (
 	"html"
 	"html/template"
 	"regexp"
+	"strings"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -16,7 +17,8 @@ import (
 
 var (
 	codeSpan = regexp.MustCompile("`([^`\n]+)`")
-	boldSpan = regexp.MustCompile(`\*\*([^*\n]+)\*\*`)
+	// a code span is taken whole, in bold text too, so a glob in it keeps its asterisks
+	inlineSpan = regexp.MustCompile("`[^`\n]+`|\\*\\*(?:`[^`\n]+`|[^*`\n])+\\*\\*")
 )
 
 // mdRenderer turns text written by a model or a caller into HTML that can neither run nor load
@@ -57,9 +59,14 @@ func (md *mdRenderer) document(src string) (template.HTML, error) {
 
 // inline renders code spans and emphasis in one line of prose, and nothing else.
 func (md *mdRenderer) inline(text string) template.HTML {
-	out := html.EscapeString(text)
-	out = boldSpan.ReplaceAllString(out, "<b>$1</b>")
-	out = codeSpan.ReplaceAllString(out, "<code>$1</code>")
+	out := inlineSpan.ReplaceAllStringFunc(html.EscapeString(text), func(span string) string {
+		inner, bold := strings.CutPrefix(span, "**")
+		inner = codeSpan.ReplaceAllString(strings.TrimSuffix(inner, "**"), "<code>$1</code>")
+		if bold {
+			return "<b>" + inner + "</b>"
+		}
+		return inner
+	})
 	return template.HTML(out) //nolint:gosec // escaped first, and the tags added carry no attributes
 }
 

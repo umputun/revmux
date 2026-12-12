@@ -7,6 +7,7 @@ paths:
   - "app/revmux/initcmd.go"
   - "app/revmux/statscmd.go"
   - "app/revmux/cleanupcmd.go"
+  - "app/revmux/webcmd.go"
   - "app/revmux/treewriter.go"
   - "app/revmux/artifacts.go"
   - "app/revmux/inputsnapshot.go"

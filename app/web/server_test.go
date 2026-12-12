@@ -45,8 +45,8 @@ func TestServer_protection(t *testing.T) {
 	t.Run("every answer carries the headers", func(t *testing.T) {
 		for _, path := range []string{s.Path(), s.Path() + "poll?after=0&state=active", s.Path() + "static/app.js", "/wrong/"} {
 			h := get(s, path).Header()
-			assert.Equal(t, "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "+
-				"base-uri 'none'; form-action 'none'; frame-ancestors 'none'", h.Get("Content-Security-Policy"), path)
+			assert.Equal(t, "default-src 'none'; script-src 'self'; style-src 'self'; style-src-elem 'self' 'unsafe-inline'; "+
+				"connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", h.Get("Content-Security-Policy"), path)
 			assert.Equal(t, "no-referrer", h.Get("Referrer-Policy"), path)
 			assert.Equal(t, "nosniff", h.Get("X-Content-Type-Options"), path)
 			assert.Equal(t, "no-store", h.Get("Cache-Control"), path)
@@ -96,21 +96,28 @@ func TestServer_escapesEverythingShown(t *testing.T) {
 	}
 }
 
-func TestServer_profileColorUsesANonce(t *testing.T) {
+func TestServer_profileColor(t *testing.T) {
 	rd := &roundScript{state: archive.RoundActive}
 	rd.add(t, launch(pipeline.LaunchAgent{Name: "bugs", Color: "#ff8800"}))
 	s, _ := serverOver(t, rd)
+	assert.Contains(t, get(s, s.Path()).Body.String(), "<style>.c-ff8800{color:#ff8800}</style>")
+}
 
-	nonce := regexp.MustCompile(`<style nonce="([A-Z2-7]+)">\.c-ff8800\{color:#ff8800\}</style>`)
-	seen := map[string]bool{}
-	for range 2 {
-		rec := get(s, s.Path())
-		m := nonce.FindStringSubmatch(rec.Body.String())
-		require.Len(t, m, 2, rec.Body.String())
-		assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "style-src 'self' 'nonce-"+m[1]+"';")
-		seen[m[1]] = true
+func TestServer_lastEventComesWithTheFinalState(t *testing.T) {
+	rd := &roundScript{state: archive.RoundActive}
+	rd.add(t, launch(pipeline.LaunchAgent{Name: "bugs"}))
+	round := rd.mock()
+	finished := false
+	round.StateFunc = func() (archive.RoundState, error) {
+		if !finished {
+			finished = true
+			rd.add(t, pipeline.Event{Kind: pipeline.EventAgentActivity, Agent: "bugs", Text: "the last line", At: start})
+		}
+		return archive.RoundReported, nil
 	}
-	assert.Len(t, seen, 2, "each page gets its own")
+	s, _ := serverOver(t, rd)
+	s.cfg.Round = round
+	assert.Contains(t, get(s, s.Path()+"?tab=log").Body.String(), "the last line")
 }
 
 func TestServer_page(t *testing.T) {
@@ -130,13 +137,48 @@ func TestServer_page(t *testing.T) {
 	t.Run("reviewing", func(t *testing.T) {
 		rd := &roundScript{state: archive.RoundActive}
 		rd.add(t, launch(pipeline.LaunchAgent{Name: "bugs"}),
-			pipeline.Event{Kind: pipeline.EventFindings, Agent: "bugs", At: start, Findings: make([]finding.Finding, 3)})
+			pipeline.Event{Kind: pipeline.EventFindings, Agent: "bugs", At: start,
+				Findings: []finding.Finding{{Severity: finding.Minor}, {Severity: finding.Major}, {Severity: finding.Major}}})
 		s, _ := serverOver(t, rd)
 		body := get(s, s.Path()).Body.String()
 		assert.Contains(t, body, "<span>Reviewing</span>")
-		assert.Contains(t, body, "3 raised so far")
+		assert.Contains(t, body, `<em class="sev major">2 major</em> <em class="sev minor">1 minor</em> so far</dd>`)
 		assert.Contains(t, body, "<dd>focused</dd>")
 		assert.NotContains(t, body, "tab-findings")
+	})
+
+	t.Run("the stage is named while the review runs", func(t *testing.T) {
+		rd := &roundScript{state: archive.RoundActive}
+		rd.add(t, pipeline.Event{Kind: pipeline.EventStage, Stage: "find", At: start},
+			pipeline.Event{Kind: pipeline.EventStage, Stage: "synthesis", At: start})
+		s, _ := serverOver(t, rd)
+		assert.Contains(t, get(s, s.Path()).Body.String(), "<span>Reviewing: synthesis</span>")
+		assert.Contains(t, get(s, s.Path()+"poll?after=0&state=active").Body.String(), "<span>Reviewing: synthesis</span>")
+		rd.set(archive.RoundIncomplete, nil)
+		assert.Contains(t, get(s, s.Path()).Body.String(), "<span>Ended without a report</span>")
+	})
+
+	t.Run("findings of a review that ended without a report", func(t *testing.T) {
+		rd := &roundScript{state: archive.RoundIncomplete}
+		rd.add(t, pipeline.Event{Kind: pipeline.EventFindings, Agent: "bugs", At: start, Findings: []finding.Finding{{Severity: finding.Critical}}})
+		s, _ := serverOver(t, rd)
+		assert.Contains(t, get(s, s.Path()).Body.String(), `<em class="sev critical">1 critical</em> raised</dd>`)
+	})
+
+	t.Run("one agent's log names it and leads back to all", func(t *testing.T) {
+		rd := &roundScript{state: archive.RoundActive}
+		rd.add(t, launch(pipeline.LaunchAgent{Name: "bugs+impl"}, pipeline.LaunchAgent{Name: "docs"}))
+		s, _ := serverOver(t, rd)
+		all := `<a id="tab-all" href="` + s.Path() + `?tab=log">All agents</a>`
+		body := get(s, s.Path()+"?tab=log&agent=bugs%2Bimpl").Body.String()
+		assert.Contains(t, body, `aria-current="page">Log: bugs&#43;impl</a>`)
+		assert.Contains(t, body, all)
+		assert.Contains(t, body, `class="log one"`)
+
+		body = get(s, s.Path()+"?tab=log").Body.String()
+		assert.Contains(t, body, `aria-current="page">Log</a>`)
+		assert.NotContains(t, body, "All agents")
+		assert.Contains(t, body, `class="log"`)
 	})
 
 	t.Run("a tool call is shown as typed, prose with its markdown", func(t *testing.T) {
@@ -165,7 +207,7 @@ func TestServer_page(t *testing.T) {
 		assert.Contains(t, body, "<span>Finished</span>")
 		assert.Contains(t, body, `Findings <i>3</i>`)
 		assert.Contains(t, body, "1 critical</em> <em class=\"sev minor\">1 minor</em> <em class=\"sev cosmic\">1 cosmic")
-		assert.NotContains(t, body, "9 raised")
+		assert.NotContains(t, body, "9 unlabeled")
 		assert.Less(t, strings.Index(body, "<h3>bad</h3>"), strings.Index(body, "<h3>small</h3>"))
 		assert.Less(t, strings.Index(body, "<h3>small</h3>"), strings.Index(body, "<h3>odd</h3>"))
 		assert.Contains(t, body, "traced it")

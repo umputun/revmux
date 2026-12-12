@@ -53,9 +53,11 @@ Each of these closes one way in, so none is spare:
 - An input that resolves outside the round gets a notice, never its content. The TUI does follow such a link.
 - `html/template` everywhere, and our own goldmark renderers for raw HTML, links and images, which come out
   as text.
-- The content security policy allows no inline script, no inline style without the nonce and no other origin.
-  So there are no `style` attributes: palette colors are classes, and a profile's hex color goes into the one
-  `<style>` block that carries the nonce.
+- The content security policy allows no inline script, no `style` attribute and no other origin.
+  It does allow `<style>` blocks, because agterm hands a page its theme in one, and a nonce would shut that
+  out: a browser that sees a nonce ignores `'unsafe-inline'`.
+  So text that got past escaping could restyle the page or hide a finding, but not run or load anything from
+  elsewhere, and a profile's hex color is matched against `hexColor` before it reaches the `<style>` block.
 
 htmx is vendored as one file, with eval and script tags switched off in the page's config.
 
@@ -80,9 +82,25 @@ Check a change here in WebKit as well as Chromium. They differ on exactly these 
 
 ### The look
 
-Dark page, graphite background, all text fixed width with ligatures off, so a logged command reads as it ran.
+All text is fixed width with ligatures off, so a logged command reads as it ran.
 Amber is running and major, green is finished, crimson is critical.
+
+Colors follow the terminal theme inside agterm, light themes included, and are a dark graphite set anywhere else.
+agterm gives every page `--agterm-background`, `--agterm-foreground` and `--agterm-color-0` to `-15`;
+`app.css` reads each with the graphite value as its fallback and never sets one.
+The quieter text colors, the panels and the rules are mixes of the foreground into the background.
+Palette slots 0, 7, 8 and 15 come from the text color too, since black or white is often the background itself.
+A new color comes from these variables, never from a literal, and is looked at on a light theme as well: a
+native control drawn by the browser follows `color-scheme` and not the theme, which is why the scrollbar and
+the task-list checkboxes are colored here.
+The page picks up a changed theme when it is loaded again.
+
 The fonts are the reader's own, JetBrains Mono, then Menlo, then Monaco; none is shipped.
+The page is for watching a review, so it keeps what the TUI shows at a glance: the stage beside the state word,
+the findings by severity while they come in, and each running agent's activity in the main text color and up to
+500 px wide.
+The track takes what width is left, and its stage names need 480 px of it, so they show above 1400 px.
+One agent's log names the agent in its tab, where "All agents" leads back, and drops the name from its lines.
 The agent table's track is a faint bar with marks where the agent did something, on one time axis for all rows.
 Marks closer than `markStep` are drawn as one.
 Below 900 px the last-activity column goes and the list of titles moves above the findings.

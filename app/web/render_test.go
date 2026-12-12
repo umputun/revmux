@@ -42,7 +42,22 @@ func TestMDRenderer_document(t *testing.T) {
 }
 
 func TestMDRenderer_inline(t *testing.T) {
+	tests := []struct{ name, src, want string }{
+		{name: "code, bold and markup", src: "run `a <b>` **now** <i>", want: "run <code>a &lt;b&gt;</code> <b>now</b> &lt;i&gt;"},
+		{name: "link stays text", src: "[x](javascript:y)", want: "[x](javascript:y)"},
+		{name: "globs in two code spans", src: "`app/**` and `cmd/**` never match", want: "<code>app/**</code> and <code>cmd/**</code> never match"},
+		{name: "glob in one code span", src: "`**/foo/**` misses", want: "<code>**/foo/**</code> misses"},
+		{name: "code in bold", src: "**`foo` is broken**", want: "<b><code>foo</code> is broken</b>"},
+		{name: "glob in bold", src: "**check `app/**` here**", want: "<b>check <code>app/**</code> here</b>"},
+		{name: "glob in bold around a single star", src: "**check `app/**` and *tests* here**",
+			want: "**check <code>app/**</code> and *tests* here**"},
+		{name: "two bold spans", src: "**a** and **b**", want: "<b>a</b> and <b>b</b>"},
+		{name: "unpaired", src: "a ` b ** c", want: "a ` b ** c"},
+	}
 	md := newMDRenderer()
-	assert.Equal(t, "run <code>a &lt;b&gt;</code> <b>now</b> &lt;i&gt;", string(md.inline("run `a <b>` **now** <i>")))
-	assert.Equal(t, "[x](javascript:y)", string(md.inline("[x](javascript:y)")))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, string(md.inline(tt.src)))
+		})
+	}
 }

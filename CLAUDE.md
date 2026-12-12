@@ -134,7 +134,8 @@ Agents run diff commands themselves; revmux only substitutes a path.
 `./.revmux/profile.md` is the one piece of **caller review context** it opens, and only to copy its bytes
 into the round so the archive holds them; it parses nothing and reads nothing out of them.
 That is a rule about review context, not about file access — revmux also reads its config files, its whole
-prompt tree, its own prior `findings.json`, and, under the TUI, the bounded input snapshot below.
+prompt tree, its own prior `findings.json`, and, under the TUI and in `revmux web`, the bounded input
+snapshot below.
 If a change would make revmux read a repo, the change belongs in the caller.
 See `.claude/rules/pipeline.md`.
 
@@ -313,8 +314,9 @@ there is nobody to return an error to.
 **Context variables expand to paths, never to content.**
 `{{SCOPE}}` is the absolute path of `scope.md`, not the text inside it; the agent reads the file itself.
 Prompt composition stats the caller's context files and never opens one, so no prompt can be bloated by a
-large scope and the never-embed rule needs no per-variable judgment call. The TUI separately opens a
-bounded startup snapshot for display; headless mode does not.
+large scope and the never-embed rule needs no per-variable judgment call. For display only, the TUI opens a
+bounded snapshot of them at startup, and `revmux web` takes its own each time its round changes state.
+A headless review opens none.
 It does read its own prior `findings.json` files to build the history inventory — that is revmux reading
 what revmux wrote, and the inventory carries counts, never findings text.
 See `.claude/rules/prompts.md`.

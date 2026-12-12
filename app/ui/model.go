@@ -66,8 +66,8 @@ type ModelConfig struct {
 	Output io.Writer
 }
 
-// InputDocument is one caller-provided input captured before the review starts. Package main owns
-// filesystem access and hands immutable values over; app/ui only renders them.
+// InputDocument is one caller-provided input as it was when read. Package main owns filesystem access
+// and hands immutable values over; app/ui and app/web only render them.
 type InputDocument struct {
 	Name     string // tells documents apart for a reader that picks one by name, since labels can repeat
 	Label    string

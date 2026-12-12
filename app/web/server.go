@@ -33,6 +33,10 @@ const (
 	livePoll      = time.Second
 	finalPoll     = time.Minute
 
+	// style blocks are allowed for the theme agterm adds to the page, style attributes are not
+	contentPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; style-src-elem 'self' 'unsafe-inline'; " +
+		"connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
 	tabFindings = "findings"
 	tabLog      = "log"
 )
@@ -86,12 +90,11 @@ type Server struct {
 type view struct {
 	Task, Run, Profile, Elapsed string
 	State                       archive.RoundState
-	Found                       int
+	Stage                       string // the latest one to start
 	Severities                  []severityCount
 	Errors                      []string
 
 	Base   string
-	Nonce  string
 	Styles template.CSS
 	Swap   bool // the parts replace those of a page already open
 
@@ -263,7 +266,7 @@ func (s *Server) routes() http.Handler {
 // secure sets the headers every answer carries, and counts a request under the key as use.
 func (s *Server) secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", s.policy(""))
+		w.Header().Set("Content-Security-Policy", contentPolicy)
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")
@@ -276,24 +279,11 @@ func (s *Server) secure(next http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) policy(nonce string) string {
-	style := "style-src 'self'"
-	if nonce != "" {
-		style += " 'nonce-" + nonce + "'"
-	}
-	return "default-src 'none'; script-src 'self'; " + style + "; connect-src 'self'; " +
-		"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-}
-
 func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	v, err := s.current(r, s.pageView)
 	if err != nil {
 		s.fail(w, err)
 		return
-	}
-	if v.Styles != "" {
-		v.Nonce = rand.Text()
-		w.Header().Set("Content-Security-Policy", s.policy(v.Nonce))
 	}
 	s.render(w, "page.html", v)
 }
@@ -382,17 +372,17 @@ func (s *Server) view(r *http.Request) (view, error) {
 	}
 
 	now := time.Now()
-	v := view{Task: s.cfg.Task, Run: s.cfg.Run, State: s.state, Found: s.run.found, Base: s.path,
+	v := view{Task: s.cfg.Task, Run: s.cfg.Run, State: s.state, Base: s.path,
 		Elapsed: clock(s.run.elapsed(now)), Styles: s.run.styles(), Board: s.run.board(now),
-		Tabs: s.tabs(tabName), Tab: tabName, Agent: agentName}
+		Tabs: s.tabs(tabName, agentName), Tab: tabName, Agent: agentName, Severities: s.severities()}
 	if !slices.ContainsFunc(v.Tabs, func(t tab) bool { return t.Current }) {
 		return view{}, errUnknown
 	}
 	if s.run.launch != nil {
 		v.Profile = s.run.launch.Profile.Name
 	}
-	if s.report != nil {
-		v.Severities = s.severities()
+	if n := len(s.run.stages); n > 0 {
+		v.Stage = s.run.stages[n-1].name
 	}
 	if s.reportErr != nil {
 		v.ReportErr = s.reportErr.Error()
@@ -417,7 +407,7 @@ func (s *Server) view(r *http.Request) (view, error) {
 
 // tabs lists the findings once there are any to show, the log, and one tab per input. An id stays with
 // its tab across swaps, which is how htmx gives the keyboard focus back.
-func (s *Server) tabs(current string) []tab {
+func (s *Server) tabs(current, agent string) []tab {
 	out := make([]tab, 0, 2+len(s.inputs))
 	if s.state == archive.RoundReported {
 		t := tab{ID: "tab-findings", Label: "Findings", URL: s.address(url.Values{"tab": {tabFindings}}), Current: current == tabFindings}
@@ -426,7 +416,14 @@ func (s *Server) tabs(current string) []tab {
 		}
 		out = append(out, t)
 	}
-	out = append(out, tab{ID: "tab-log", Label: "Log", URL: s.address(url.Values{"tab": {tabLog}}), Current: current == tabLog})
+	everyone := s.address(url.Values{"tab": {tabLog}})
+	if current == tabLog && agent != "" {
+		out = append(out,
+			tab{ID: "tab-log", Label: "Log: " + agent, URL: s.address(url.Values{"tab": {tabLog}, "agent": {agent}}), Current: true},
+			tab{ID: "tab-all", Label: "All agents", URL: everyone})
+	} else {
+		out = append(out, tab{ID: "tab-log", Label: "Log", URL: everyone, Current: current == tabLog})
+	}
 	titles := map[string]string{"scope": "Scope", "goal": "Goal", "profile": "Profile"}
 	for i, doc := range s.inputs {
 		out = append(out, tab{ID: "tab-" + strconv.Itoa(i), Label: cmp.Or(titles[doc.Name], doc.Label),
@@ -473,11 +470,15 @@ func (s *Server) findings(v *view) error {
 	return nil
 }
 
-// severities counts the report's findings, worst first. A severity the model made up comes last under
-// its own name.
+// severities counts the report's findings, or those raised so far while there is none, worst first. A
+// severity the model made up comes last under its own name.
 func (s *Server) severities() []severityCount {
 	out := []severityCount{{Name: finding.Critical}, {Name: finding.Major}, {Name: finding.Minor}}
-	for _, f := range s.report.Findings {
+	found := s.run.found
+	if s.report != nil {
+		found = s.report.Findings
+	}
+	for _, f := range found {
 		i := slices.IndexFunc(out, func(c severityCount) bool { return c.Name == f.Severity })
 		if i < 0 {
 			i = len(out)

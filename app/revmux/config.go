@@ -103,8 +103,8 @@ type configLayers struct {
 }
 
 // reviewContext is one task directory, fully resolved. Every field is an absolute path. Prompt
-// composition carries paths without opening context files; the TUI separately reads a bounded startup
-// snapshot from InputDir.
+// composition carries paths without opening context files; the TUI and the web viewer read a bounded
+// snapshot of InputDir for display.
 type reviewContext struct {
 	TaskDir  string
 	InputDir string

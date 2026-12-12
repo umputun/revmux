@@ -26,7 +26,9 @@ Where a reference writes `<the absolute path this session resolved for scripts/�
 - "show me", "I want to watch", "run it visible", "in an overlay" — the overlay form in Step 4, which
   puts the TUI on screen. Any of these with a review request means overlay; alone they are not a trigger
 - "web view", "in the browser", "revmux web" — the web form in Step 4. It wins over the overlay: "show me the
-  review in the browser" is the web form, a bare "show me" is not
+  review in the browser" is the web form, a bare "show me" is not. For a round that already exists, go
+  straight to Step 4's `revmux web` command with that round's task, run and tasks root: no preflight, no new
+  round, no review. Give the link and finish; if it fails, report its error
 - "revmux loop", "loop it", "keep going until clean" — the review-fix loop, `references/loop.md`
 - "revmux self", "self-improve revmux", "tune revmux" — self mode, `references/self.md`, which reviews nothing
 - questions about revmux: "revmux profiles", "what lenses are there", "revmux exit codes". Answer them

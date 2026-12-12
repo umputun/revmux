@@ -119,17 +119,17 @@ func TestRun_count(t *testing.T) {
 		r := &run{}
 		r.feed(lines(t, pipeline.Event{Kind: pipeline.EventResolved, At: start,
 			Launch: &pipeline.Launch{Agents: []pipeline.LaunchAgent{{Name: "bugs"}, {Name: "impl"}}}}, find, found("bugs", 3), found("impl", 2)))
-		assert.Equal(t, 5, r.found)
+		assert.Len(t, r.found, 5)
 		r.feed(lines(t, synthesis, found("synthesis", 4)))
-		assert.Equal(t, 4, r.found)
+		assert.Len(t, r.found, 4)
 	})
 
 	t.Run("no launch record", func(t *testing.T) {
 		r := &run{}
 		r.feed(lines(t, find, found("bugs", 3), found("impl", 2)))
-		assert.Equal(t, 5, r.found)
+		assert.Len(t, r.found, 5)
 		r.feed(lines(t, synthesis, found("synthesis", 4)))
-		assert.Equal(t, 4, r.found)
+		assert.Len(t, r.found, 4)
 		assert.Equal(t, "c-"+prompt.DerivedSpec("synthesis").Color, r.find("synthesis").class)
 	})
 }

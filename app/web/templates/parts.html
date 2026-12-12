@@ -4,11 +4,10 @@
 <dl>
 {{if .Profile}}<div><dt>Profile</dt><dd>{{.Profile}}</dd></div>{{end}}
 {{if ne .State "pending"}}<div><dt>Elapsed</dt><dd>{{.Elapsed}}</dd></div>{{end}}
-{{if .Severities}}<div><dt>Findings</dt><dd>{{range .Severities}}<em class="sev {{.Name}}">{{.Count}} {{or .Name "unlabeled"}}</em> {{end}}</dd></div>
-{{else if eq .State "reported"}}{{if not .ReportErr}}<div><dt>Findings</dt><dd>none</dd></div>{{end}}
-{{else if .Found}}<div><dt>Findings</dt><dd>{{.Found}} raised{{if eq .State "active"}} so far{{end}}</dd></div>{{end}}
+{{if .Severities}}<div><dt>Findings</dt><dd>{{range .Severities}}<em class="sev {{.Name}}">{{.Count}} {{or .Name "unlabeled"}}</em> {{end}}{{if eq .State "active"}}so far{{else if or (ne .State "reported") .ReportErr}}raised{{end}}</dd></div>
+{{else if and (eq .State "reported") (not .ReportErr)}}<div><dt>Findings</dt><dd>none</dd></div>{{end}}
 </dl>
-<p class="state {{.State}}"><span>{{if eq .State "pending"}}Waiting{{else if eq .State "active"}}Reviewing{{else if eq .State "reported"}}Finished{{else}}Ended without a report{{end}}</span></p>
+<p class="state {{.State}}"><span>{{if eq .State "pending"}}Waiting{{else if eq .State "active"}}Reviewing{{with .Stage}}: {{.}}{{end}}{{else if eq .State "reported"}}Finished{{else}}Ended without a report{{end}}</span></p>
 {{range .Errors}}<p class="error">{{.}}</p>{{end}}
 </header>
 {{- end}}

@@ -108,6 +108,18 @@ func TestRunOpts_serveWeb(t *testing.T) {
 		assert.Contains(t, body, "a note")
 	})
 
+	t.Run("an input linked to a file elsewhere in the task is not shown", func(t *testing.T) {
+		root := taskRoot(t)
+		other := filepath.Join(root, "pr-1", "notes.md")
+		require.NoError(t, os.WriteFile(other, []byte("not of this round"), 0o600))
+		require.NoError(t, os.Symlink(other, filepath.Join(root, "pr-1", "round-1", task.InputDir, task.GoalFile)))
+		address, stop := serve(t, root)
+		defer stop()
+		body, _ := fetch(t, address+"?tab=goal")
+		assert.Contains(t, body, "a link to a file outside the round, not shown")
+		assert.NotContains(t, body, "not of this round")
+	})
+
 	t.Run("an inherited profile appears once the review starts", func(t *testing.T) {
 		root := taskRoot(t)
 		round := task.Round{TasksDir: root, Task: "pr-1", Run: "round-1"}
