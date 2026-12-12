@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -266,8 +267,7 @@ func (r *run) board(now time.Time) board {
 	out := board{Rows: make([]boardRow, 0, len(r.agents)), Stages: make([]stageLabel, len(r.stages))}
 	var edges strings.Builder
 	limit := 100.0
-	for i := len(r.stages) - 1; i >= 0; i-- {
-		st := r.stages[i]
+	for i, st := range slices.Backward(r.stages) {
 		if i > 0 {
 			fmt.Fprintf(&edges, "M%v 0v20", at(st.at))
 		}
