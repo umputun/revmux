@@ -67,6 +67,11 @@ as inconclusive rather than clean. Offer to re-run.
 
 Every source degrading exits `2` — a tool error, not a clean empty report.
 
+A degrade reason saying the sandbox refused to start every command means the codex finder returned no
+findings, logged no command start and recorded a macOS sandbox refusal in tool output. The likely cause is revmux running inside another
+sandbox, so re-run it outside one. Only that refusal is recognized: an agent blocked by a Linux sandbox, or
+one whose session does not show the message, still reports `raised: 0`.
+
 **`raised: 0` on a source that is not degraded is the other way a run comes back thin, and it does not
 show up in any of the three counts above.** An agent whose tools are broken answers `{"findings": []}`,
 which is a valid answer, so it reports as healthy and lands in `reported`. Say so when you see it rather

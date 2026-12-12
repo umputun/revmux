@@ -2,6 +2,7 @@ package executor
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -27,11 +28,12 @@ type rolloutEvent struct {
 }
 
 type rolloutPayload struct {
-	Type      string `json:"type"`
-	Name      string `json:"name"`
-	Text      string `json:"text"`
-	Arguments string `json:"arguments"` // function_call: a JSON string carrying cmd
-	Input     string `json:"input"`     // custom_tool_call: a JS snippet carrying cmd inline
+	Type      string          `json:"type"`
+	Name      string          `json:"name"`
+	Text      string          `json:"text"`
+	Arguments string          `json:"arguments"` // function_call: a JSON string carrying cmd
+	Input     string          `json:"input"`     // custom_tool_call: a JS snippet carrying cmd inline
+	Output    json.RawMessage `json:"output"`    // a call's result: a string or a list of texts
 	Summary   []struct {
 		Text string `json:"text"`
 	} `json:"summary"`
@@ -40,6 +42,10 @@ type rolloutPayload struct {
 // cmdPattern digs the command out of a custom_tool_call's input, which is a JavaScript snippet rather
 // than JSON — codex writes `tools.exec_command({cmd:"..."})` there instead of arguments.
 var cmdPattern = regexp.MustCompile(`"?\bcmd"?\s*:\s*"((?:[^"\\]|\\.)*)"`)
+
+// sandboxRefusal is what macOS prints in place of a command's output when codex's sandbox cannot start it,
+// which happens when codex already runs inside another sandbox.
+const sandboxRefusal = "sandbox-exec: sandbox_apply: Operation not permitted"
 
 // execTools run a shell command and carry it in the payload, so the name alone reports nothing a reader
 // can act on. A call under one of these whose command cannot be recovered is dropped: codex composes some
@@ -165,17 +171,18 @@ func (c *Codex) readRollout(path string, offset int64, sink EventSink) int64 {
 			break // a partial trailing line: not counted, not parsed, retried whole on the next pass
 		}
 		read += int64(len(line))
-		if ev := c.rolloutLine(line); ev != nil {
-			c.emit(sink, *ev)
+		for _, ev := range c.rolloutLine(line) {
+			c.emit(sink, ev)
 		}
 	}
 	return offset + read
 }
 
-// rolloutLine turns one rollout record into an event, or nil when it carries nothing worth showing.
+// rolloutLine turns one rollout record into events, or none when it carries nothing worth showing. Only a
+// batch, which codex composes as one tool call running several commands, yields more than one.
 // Reasoning summaries are activity — codex titles each step, the closest thing it has to the prose
 // claude streams — and tool calls are progress, matching claude, so one throttle governs both.
-func (c *Codex) rolloutLine(line []byte) *Event {
+func (c *Codex) rolloutLine(line []byte) []Event {
 	var ev rolloutEvent
 	if err := json.Unmarshal(line, &ev); err != nil {
 		return nil
@@ -192,43 +199,50 @@ func (c *Codex) rolloutLine(line []byte) *Event {
 	case ev.Type == "response_item" && p.Type == "reasoning":
 		for _, s := range p.Summary {
 			if text := c.rolloutTitle(s.Text); text != "" {
-				return &Event{Kind: EventActivity, Text: text}
+				return []Event{{Kind: EventActivity, Text: text}}
 			}
 		}
 	case ev.Type == "response_item" && (p.Type == "function_call" || p.Type == "custom_tool_call"):
 		if p.Name == "" {
 			return nil
 		}
-		if cmd := c.rolloutCmd(p); cmd != "" {
-			return &Event{Kind: EventProgress, Text: cmd}
+		if cmds := c.rolloutCmds(p); len(cmds) > 0 {
+			evs := make([]Event, 0, len(cmds))
+			for _, cmd := range cmds {
+				evs = append(evs, Event{Kind: EventProgress, Text: cmd})
+			}
+			return evs
 		}
 		if _, shell := execTools[p.Name]; shell {
 			return nil
 		}
-		return &Event{Kind: EventProgress, Text: p.Name}
+		return []Event{{Kind: EventProgress, Text: p.Name}}
 	}
 	return nil
 }
 
-// rolloutCmd is the command a tool call actually ran. The two record shapes carry it differently: a
+// rolloutCmds lists the commands a tool call asks to run. The two record shapes carry them differently: a
 // function_call has JSON arguments, a custom_tool_call has a JavaScript snippet where codex composes
-// several calls, so that one is matched rather than parsed. Returns "" and the caller falls back.
-func (c *Codex) rolloutCmd(p rolloutPayload) string {
+// several calls, so that one is matched rather than parsed. Returns nil and the caller falls back.
+func (c *Codex) rolloutCmds(p rolloutPayload) []string {
 	if p.Arguments != "" {
 		var args struct {
 			Cmd     string `json:"cmd"`
 			Command string `json:"command"`
 		}
 		if err := json.Unmarshal([]byte(p.Arguments), &args); err == nil {
-			if cmd := cmp.Or(args.Cmd, args.Command); cmd != "" {
-				return c.shorten(cmd)
+			if cmd := c.shorten(cmp.Or(args.Cmd, args.Command)); cmd != "" {
+				return []string{cmd}
 			}
 		}
 	}
-	if m := cmdPattern.FindStringSubmatch(p.Input); m != nil {
-		return c.shorten(m[1])
+	var cmds []string
+	for _, m := range cmdPattern.FindAllStringSubmatch(p.Input, -1) {
+		if cmd := c.shorten(m[1]); cmd != "" {
+			cmds = append(cmds, cmd)
+		}
 	}
-	return ""
+	return cmds
 }
 
 // shorten folds a command onto one line. How much of it fits is the renderer's call, not this one's.
@@ -242,4 +256,33 @@ func (c *Codex) shorten(cmd string) string {
 func (c *Codex) rolloutTitle(text string) string {
 	title, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
 	return clampRunes(strings.TrimSpace(strings.Trim(strings.TrimSpace(title), "*")))
+}
+
+// commandRefused reports whether the finished rollout shows codex's sandbox refusing to start a command.
+// The text is looked for anywhere in a tool's output, because the agent's own snippet decides what shape
+// a result is printed in. Only outputs count, since the prompt and the agent's prose can quote it.
+func (c *Codex) commandRefused(sessionID string) bool {
+	path := c.rolloutPath(sessionID)
+	if path == "" {
+		return false
+	}
+	data, err := os.ReadFile(path) //nolint:gosec // path comes from a glob under the user's own codex home
+	if err != nil {
+		return false
+	}
+	for line := range bytes.Lines(data) {
+		var ev rolloutEvent
+		if err := json.Unmarshal(line, &ev); err != nil || ev.Type != "response_item" {
+			continue
+		}
+		var p rolloutPayload
+		if err := json.Unmarshal(ev.Payload, &p); err != nil {
+			continue
+		}
+		output := p.Type == "function_call_output" || p.Type == "custom_tool_call_output"
+		if output && bytes.Contains(p.Output, []byte(sandboxRefusal)) {
+			return true
+		}
+	}
+	return false
 }

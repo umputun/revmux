@@ -154,6 +154,13 @@ The delay is injected rather than constant so the retry path is testable without
 non-positive means relaunch at once — the same convention the stagger reads its timeout under.
 Synthesis retries without one; see below.
 
+**A source whose sandbox refused everything degrades without the retry.**
+`finder.runAgent` checks `Result.SandboxRefused` after the findings parse and before `EventFindings` and
+`EventAgentDone`, so the event stream and the report's count agree.
+It applies only to an empty answer: findings are evidence the agent read something.
+It is not a fault, because a relaunch meets the same sandbox.
+Synthesis and verify do not check it.
+
 **Every source degrading is the one exception.** A run with zero reporting sources has no review to report,
 so it is a tool error and exits `2`, not a clean report with an empty findings list.
 See `.claude/rules/config.md` on exit codes.

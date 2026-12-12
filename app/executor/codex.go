@@ -38,6 +38,10 @@ var codexHeaderKeys = []string{"model", "sandbox", "reasoning effort"}
 // so the marker only arms the read.
 const codexTokensMarker = "tokens used"
 
+// codexExecMarker is the line codex prints above each command as it starts. One its sandbox refuses to
+// start prints nothing.
+const codexExecMarker = "exec"
+
 // Codex runs the codex CLI. Its stdout is prose rather than stream-json, so the output contract rides on
 // the prompt and the answer is extracted from whatever the process printed.
 type Codex struct {
@@ -98,6 +102,7 @@ func (c *Codex) Run(ctx context.Context, req Request, sink EventSink) (Result, e
 	res.RequestedModel = req.Model
 	res.ActualModel = errs.model
 	res.Tokens = errs.total()
+	res.SandboxRefused = !errs.ran && c.commandRefused(errs.id)
 	if err != nil {
 		return res, err
 	}
@@ -227,7 +232,8 @@ type codexStderr struct {
 	wantTokens bool
 	atEnd      bool          // the accepted count is still the last thing stderr printed
 	session    chan<- string // receives the session id once the banner surfaces it, buffered, sent once
-	sentID     bool
+	id         string        // the session id, kept for reading the finished rollout
+	ran        bool          // codex started at least one command, whatever became of it
 }
 
 func newCodexStderr(emit func(Event), session chan<- string) *codexStderr {
@@ -244,11 +250,14 @@ func (s *codexStderr) line(l string) {
 	if s.diagnostic(l) {
 		s.diag = strings.TrimSpace(l)
 	}
+	if strings.TrimSpace(l) == codexExecMarker {
+		s.ran = true
+	}
 	// the id that names the rollout file, which is where codex's actual activity goes. Sent once,
 	// non-blocking, so a missing reader cannot stall the stderr drain and wedge the process.
-	if !s.sentID && s.session != nil {
+	if s.id == "" && s.session != nil {
 		if id := s.sessionID(l); id != "" {
-			s.sentID = true
+			s.id = id
 			select {
 			case s.session <- id:
 			default:

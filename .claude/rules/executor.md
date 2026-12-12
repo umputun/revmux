@@ -322,8 +322,8 @@ Codex is a peer executor, not a special case in the pipeline — but the executo
 - **A shell tool call whose command cannot be recovered is dropped, not reported by name.**
   `exec`, `exec_command` and `shell` carry the command in the payload, so the name on its own says only
   that codex called a tool. Most calls yield a command — `arguments` carries `cmd`, or `cmdPattern`
-  matches it out of a `custom_tool_call`'s snippet — but codex composes some multi-command snippets as a
-  JS array with no `cmd` key at all, and those left a bare `exec` in the activity column for minutes.
+  matches each one out of a `custom_tool_call`'s snippet, one event per command — but codex composes
+  some multi-command snippets as a JS array with no `cmd` key at all, and those left a bare `exec` in the activity column for minutes.
   Every other tool keeps the name fallback: `apply_patch` and `update_plan` name what the agent is doing.
   Dropping is safe because liveness never rode on these events — the tail touches the idle timer whenever
   the file advances, never from the sink, and a codex leader releases the stagger gate on its first raw
@@ -358,6 +358,21 @@ Codex is a peer executor, not a special case in the pipeline — but the executo
   which is invisible from outside. An empty rollout gives the negative case with no timing at all.
   A test for this must isolate the rollout as the only possible source of a reset — empty stdout and a
   single stderr line — or the pipes' own touches drown the signal and it passes with the wiring removed.
+- **An empty codex answer can mean its sandbox refused every command, and only the rollout says so.**
+  A codex launched inside another macOS sandbox cannot apply its own: each command exits 71 with
+  `sandbox-exec: sandbox_apply: Operation not permitted`, the agent answers `{"findings":[]}`, and the
+  process exits 0.
+  `Result.SandboxRefused` takes two facts: codex started no command, and the rollout holds that refusal in
+  a tool's output.
+  The first comes from stderr, where codex prints an `exec` line above each command as it starts and
+  nothing for one its sandbox refuses.
+  It has to come from there, because the rollout carries only what the agent's own snippet chose to print:
+  across the captured refused runs that was a result object, a wrapped one, the bare text and a whole
+  batch as one array, beside tool lists and an empty array.
+  Judging those outputs by shape caught two refused runs out of five.
+  Both facts are needed, because the user's exec-policy allow rules run a command outside the sandbox, so
+  one agent can have some commands refused and others succeed.
+  Linux is not covered: no refused Linux run has been captured, so its signature is unknown.
 - Extraction must tolerate JSON wrapped in surrounding prose; finding no JSON is a degraded source, not a crash.
 - Codex stderr is noisy — startup banner, exec echo, hook lifecycle lines, reasoning stream.
   Forward at most the resolved `model:` / `sandbox:` / `reasoning effort:` header lines, once per process, and suppress the rest.

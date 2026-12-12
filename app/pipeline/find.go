@@ -140,6 +140,10 @@ func (f *finder) runAgent(ctx context.Context, spec prompt.AgentSpec, index int)
 		if err != nil {
 			return f.degrade(res, err)
 		}
+		// not a fault, because a relaunch meets the same sandbox
+		if result.SandboxRefused && len(res.findings) == 0 {
+			return f.degrade(res, fmt.Errorf("agent %s could not read the change: its sandbox refused to start every command", spec.Name))
+		}
 		f.emit(Event{Kind: EventFindings, Agent: spec.Name, Findings: res.findings})
 		f.emit(Event{Kind: EventAgentDone, Agent: spec.Name, Text: strconv.Itoa(len(res.findings)) + " findings"})
 		return res

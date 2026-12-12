@@ -195,7 +195,9 @@ stamps the attribution itself once the output is parsed; no schema exposes it to
 
 **Degrade, never abort.** A stalled or crashed **finder** is killed, retried once, and on a second failure
 marked degraded while the run continues. The report banner names the missing agent, and synthesis is told the
-real source count. A run where *every* source degraded is a tool error, not a clean empty report.
+real source count. A run where *every* source degraded is a tool error, not a clean empty report. A codex
+finder with no findings degrades without a retry if no command started and its session records the macOS
+sandbox refusal.
 Verification is single-attempt instead: a verifier that fails leaves its group `unverified` rather than being
 relaunched, and never drops the findings it was given.
 
