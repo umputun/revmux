@@ -79,6 +79,11 @@ Stop on the first of these:
 | five rounds | cap reached, with what is still open |
 | a run exits `2`, or `sources.degraded` is non-empty | the failure, not a verdict — `1` is findings and is the normal case |
 
+**Stop and ask when the fixes keep growing the change.** If the code under review has grown well past
+its size at round 1 from fixes alone, stop before the next round. Bring the user the size then and now,
+and the mechanisms the fixes added. Fixes that add a subsystem to answer findings mean the design is wrong,
+not that the loop is converging.
+
 
 **Count only findings in executable code toward that rule.** A gating finding in the skill text, a
 prompt file or a schema description is real and worth fixing, but it must not drive
