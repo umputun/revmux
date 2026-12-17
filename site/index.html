@@ -340,8 +340,9 @@
                   <h3>synthesize</h3>
                   <p>
                     One model call merges every source, dedupes on <code>(file, line ±2)</code>, boosts
-                    confidence where distinct sources corroborate, splits out open questions and pre-existing
-                    issues, and drops weak singletons.
+                    confidence where distinct sources corroborate, and splits out open questions and
+                    pre-existing issues. It drops nothing: a single-source, low-confidence finding still
+                    reaches verify.
                   </p>
                 </div>
                 <div class="stage b3">
@@ -551,7 +552,7 @@ EOF
 │   ├── stages/         synthesis.md, verify-app-pipeline.md, ...
 │   └── input-profile.md  the project profile's bytes, when the round inherited one
 ├── stages/             1-found.json, 2-synthesized.json, 3-verified.json
-├── events.jsonl        revmux's own decisions: stalls, retries, degrades, transitions
+├── events.jsonl        revmux's own decisions: what resolved, stalls, retries, degrades, transitions, a cancel
 ├── agents/             verbatim tees, one file per attempt
 └── report.md, findings.json</pre
               >
@@ -599,8 +600,8 @@ model: claude/opus:high
 agents:
   - {name: money,     lenses: [bugs, impl, <b>payments</b>],    color: red}
   - {name: contracts, lenses: [architecture, docs],      color: cyan}
-  - {name: peer,      lenses: [adversarial], model: <b>codex/gpt-5.6-sol:xhigh</b>}
-  - {name: second,    lenses: [bugs],        model: <b>codex/gpt-5.6-sol:high</b>}
+  - {name: peer,      lenses: [adversarial], model: <b>codex/gpt-6.2-sol:xhigh</b>}
+  - {name: second,    lenses: [bugs],        model: <b>codex/gpt-6.2-sol:high</b>}
 stages:
   synthesis: claude/opus:high
   verify:    claude/sonnet:low
@@ -619,7 +620,7 @@ roster receives, including what counts as critical, major and minor here.</pre>
             </div>
           </div>
 
-          <p class="eyebrow" style="margin-bottom: 16px">eight ship, as starting points rather than as the menu</p>
+          <p class="eyebrow" style="margin-bottom: 16px">nine ship, as starting points rather than as the menu</p>
           <div class="scroll-x">
             <table class="tbl">
               <thead>
@@ -635,6 +636,10 @@ roster receives, including what counts as critical, major and minor here.</pre>
                     <code>bugs+impl</code>, <code>arch+quality</code>, <code>docs+tests</code> on claude, plus an
                     adversarial codex peer. The default.
                   </td>
+                </tr>
+                <tr>
+                  <td>comprehensive-plus</td>
+                  <td class="prose"><code>comprehensive</code> plus a second adversarial peer on agy</td>
                 </tr>
                 <tr>
                   <td>focused</td>
@@ -661,7 +666,7 @@ roster receives, including what counts as critical, major and minor here.</pre>
                 <tr>
                   <td>expert</td>
                   <td class="prose">
-                    two agents at the highest effort, each carrying all eight code lenses, both stages on fable.
+                    two agents at xhigh, each carrying all eight code lenses, both stages on fable.
                     For when the answer matters more than the wall clock.
                   </td>
                 </tr>
@@ -787,9 +792,9 @@ roster receives, including what counts as critical, major and minor here.</pre>
      "severity": "major", "confidence": 90,
      "title": "...", "body": "...", "fix": "...",
      "sources": ["bugs+impl", "adversarial"], "lenses": ["bugs", "adversarial"],
-     "verdict": "confirmed"}
+     "verdict": "confirmed", "reason": "..."}
   ],
-  <b>"open_questions"</b>: [], <b>"pre_existing"</b>: [], <b>"immaterial"</b>: [],
+  <b>"open_questions"</b>: [], <b>"pre_existing"</b>: [], <b>"immaterial"</b>: [], <b>"rejected"</b>: [],
   <b>"stats"</b>: {"duration_ms": 333000, "tokens": 184920, "stages": [...]}
 }</pre>
             </div>
@@ -838,19 +843,22 @@ roster receives, including what counts as critical, major and minor here.</pre>
             <div class="card">
               <span class="eyebrow">claude code</span>
               <h3>Plugin install</h3>
-              <p><code>/plugin marketplace add umputun/revmux</code></p>
-              <p><code>/plugin install revmux@revmux</code></p>
+              <p><code>claude plugin marketplace add umputun/revmux</code></p>
+              <p><code>claude plugin install revmux@revmux</code></p>
               <p class="small" style="margin-top: 14px">
                 Then ask for a review in words: revmux this branch, revmux pr 123, re-review after fixes.
               </p>
             </div>
             <div class="card">
               <span class="eyebrow">codex cli</span>
-              <h3>Copy the skill</h3>
-              <p><code>cp -r plugins/codex/skills/revmux ~/.codex/skills/revmux</code></p>
+              <h3>Plugin install</h3>
+              <p><code>codex plugin marketplace add umputun/revmux</code></p>
+              <p><code>codex plugin add revmux@revmux</code></p>
               <p class="small" style="margin-top: 14px">
                 Same reference material and the same scripts. Both trees carry <code>preflight.sh</code>,
                 <code>task-state.sh</code>, <code>launch-revmux.sh</code> and <code>analyze-corpus.py</code>.
+                If you previously copied or symlinked the skill into
+                <code>~/.codex/skills/revmux</code>, remove that copy after installing the plugin.
               </p>
             </div>
           </div>
@@ -876,7 +884,8 @@ roster receives, including what counts as critical, major and minor here.</pre>
                 Asked for a pull request instead, the skill fetches the head into a throwaway worktree, points
                 <code>--workdir</code> at it while running from the main checkout, and removes both afterwards.
                 An agent's shell has no tty, so <code>launch-revmux.sh</code> opens the run with its TUI in a
-                terminal overlay when you want to watch it happen.
+                terminal overlay when you want to watch it happen. <code>revmux web</code> shows the same review
+                as a local web page, live or finished.
               </p>
             </div>
           </div>
@@ -903,8 +912,8 @@ roster receives, including what counts as critical, major and minor here.</pre>
             <p class="col-note">
               MIT<br />
               no telemetry<br />
-              no network of<br />
-              its own
+              a review opens<br />
+              no port
             </p>
             <div>
               <pre class="code"><b>brew install umputun/apps/revmux</b>   <span class="c-dim"># macOS</span>
@@ -912,15 +921,16 @@ roster receives, including what counts as critical, major and minor here.</pre>
 <span class="c-dim"># linux, from a release: .tar.gz, .deb and .rpm for amd64 and arm64</span>
 dpkg -i revmux_&lt;version&gt;_linux_amd64.deb
 
-<span class="c-dim"># or with a go toolchain, installed as `app`</span>
-go install github.com/umputun/revmux/app@latest
+<span class="c-dim"># or with a go toolchain</span>
+go install github.com/umputun/revmux/app/revmux@latest
 
 <span class="c-dim"># then the skill, in Claude Code</span>
-<b>/plugin marketplace add umputun/revmux</b>
-<b>/plugin install revmux@revmux</b>
+<b>claude plugin marketplace add umputun/revmux</b>
+<b>claude plugin install revmux@revmux</b>
 
 <span class="c-dim"># or for codex cli</span>
-cp -r plugins/codex/skills/revmux ~/.codex/skills/revmux</pre>
+codex plugin marketplace add umputun/revmux
+codex plugin add revmux@revmux</pre>
               <p class="small">
                 <a href="/docs#install">Full install notes</a>, including building from a clone and how
                 authentication is passed to the model CLIs. <a href="#skills">What the skill does</a> is the

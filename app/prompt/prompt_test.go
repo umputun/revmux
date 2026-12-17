@@ -25,7 +25,7 @@ func TestLoad_EmbeddedDefaults(t *testing.T) {
 	set, err := Load(LoadOpts{})
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{"claude-only", "codex-only", "comprehensive", "expert", "final", "focused", "grill-me", "triage"}, set.ProfileNames())
+	assert.Equal(t, []string{"claude-only", "codex-only", "comprehensive", "comprehensive-plus", "expert", "final", "focused", "grill-me", "triage"}, set.ProfileNames())
 	for _, l := range set.Lenses() {
 		assert.NotEmpty(t, l.Description, "lens %s", l.Name)
 	}
@@ -45,7 +45,7 @@ func TestLoad_EmbeddedDefaults(t *testing.T) {
 func TestLoad_MissingDirsAreAbsentLayers(t *testing.T) {
 	set, err := Load(LoadOpts{ProjectDir: filepath.Join(t.TempDir(), "nope"), UserDir: filepath.Join(t.TempDir(), "also-nope")})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"claude-only", "codex-only", "comprehensive", "expert", "final", "focused", "grill-me", "triage"}, set.ProfileNames())
+	assert.Equal(t, []string{"claude-only", "codex-only", "comprehensive", "comprehensive-plus", "expert", "final", "focused", "grill-me", "triage"}, set.ProfileNames())
 
 	for _, o := range set.Provenance() {
 		assert.Equal(t, LayerEmbedded, o.Layer, o.Path)
@@ -118,6 +118,33 @@ func TestLoad_Provenance(t *testing.T) {
 			assert.NotEqual(t, first, o.Hash, "editing an override must change its hash")
 		}
 	}
+}
+
+func TestSet_Origin(t *testing.T) {
+	project := writeTree(t, t.TempDir(), map[string]string{
+		"lenses/bugs.md": "---\ndescription: project bugs\n---\nproject bugs body",
+	})
+	set, err := Load(LoadOpts{ProjectDir: project})
+	require.NoError(t, err)
+
+	got, ok := set.Origin("lenses/bugs.md")
+	require.True(t, ok)
+	assert.Equal(t, LayerProject, got.Layer)
+	assert.Equal(t, filepath.Join(project, "lenses", "bugs.md"), got.Source)
+
+	byPath := map[string]FileOrigin{}
+	for _, o := range set.Provenance() {
+		byPath[o.Path] = o
+	}
+	assert.Equal(t, byPath["lenses/bugs.md"], got, "one record answers both")
+
+	embedded, ok := set.Origin("prompts/synthesis.md")
+	require.True(t, ok)
+	assert.Equal(t, LayerEmbedded, embedded.Layer)
+	assert.Empty(t, embedded.Source)
+
+	_, ok = set.Origin("lenses/missing.md")
+	assert.False(t, ok)
 }
 
 func TestSet_Content(t *testing.T) {

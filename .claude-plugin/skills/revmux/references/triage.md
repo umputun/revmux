@@ -1,5 +1,8 @@
 # Triaging a filed item
 
+**Contents:** 1 what the number is, 2 gather the item, 3 run the panel, 4 read and present, 5 the six answers,
+6 the reply, 7 a second round, what this half does not do.
+
 revmux reviews a diff by default. Triage points the same supervision at a **filed item** — an issue, a
 defect report, a feature request, a proposal, a discussion — and returns a four-agent panel's arguments
 about it. Entered from Step 1 when the subject is a filed item rather than a change.
@@ -58,6 +61,15 @@ it this brief with every path already expanded:
 > Gather a filed item for a revmux triage round. Write files; change no source, run no review, post
 > nothing to the forge, commit nothing.
 >
+> Every `revmux` command below, and `task-state.sh`, carries `<this session's --tasks-dir/--config-dir
+> flags, or "no extra flags">`.
+>
+> **Write nothing outside the tree this session may write to, `revmux new` included.** If a guard
+> rejects only how a command is written and names a compliant form of the same operation inside this
+> tree (split it, quote it, run the plain command), follow that form once. Any other refusal, or a
+> second refusal of the same operation, ends the gathering: put its text in `notes` and return. Do not
+> retry it through another tool, a shell redirect, an API or a symlink.
+>
 > The item is `<the kind, number and repository resolved above>`. Its metadata is `<the JSON from the
 > probe>` — take it as given rather than fetching it again.
 >
@@ -65,8 +77,9 @@ it this brief with every path already expanded:
 >    first and its `description` second. An item triaged before is a task with rounds under it, and a
 >    second id for it runs as a first round with no history. Derive `issue-<number>` or
 >    `discussion-<number>` only when nothing matches.
-> 2. Run `<the absolute path this session resolved for scripts/task-state.sh> <task-id>` for the round
->    inventory, then `revmux new --task <id> --run <NN-label>` with `NN` one past the highest there.
+> 2. Run `<the absolute path this session resolved for scripts/task-state.sh> <task-id>`, with the
+>    flags named above when there are any, for the round inventory, then
+>    `revmux new --task <id> --run <NN-label>` with `NN` one past the highest there.
 >    Write only to the paths it prints.
 > 3. `scope` — required, **under 1500 characters**. What was filed, by whom, when, and its current state;
 >    the item's URL and the command that reads its thread; what the panel is being asked to weigh. Name
@@ -90,21 +103,25 @@ it this brief with every path already expanded:
 > "kind": "", "number": 0, "url": "", "comments": 0, "notes": ""}`. Put anything that went wrong in
 > `notes` and do not paper over it.
 
+An unresolved refusal in `notes` blocks the panel, exactly as in SKILL.md's Step 2.
+
 ## 3. Run the panel
+
+Launch by SKILL.md Step 4: background it, keep stdout and stderr in separate files, and wait for the
+run's own completion before reading the report.
 
 ```bash
 revmux --task <id> --run <name> --profile triage --no-synthesis --verify-group-by source --no-tui \
        > /tmp/revmux-<id>-<run>.json 2> /tmp/revmux-<id>-<run>.log
 ```
 
-Background it and take the progress feed from Step 4 of SKILL.md unchanged. Four agents, so it runs at
+Take the progress feed from Step 4 of SKILL.md unchanged. Four agents, so it runs at
 the short end of the usual range.
 
 **Every flag on that line is required, and two of them are silent when dropped:**
 
-- **`--no-synthesis`** — every triage argument is single-source by construction, and synthesis drops weak
-  singletons. Left on, it eats the panel's minor-weight arguments wholesale and boosts confidence where
-  two agents *told to disagree* happen to agree. The report still looks like a report.
+- **`--no-synthesis`** — left on, synthesis boosts confidence where two agents *told to disagree*
+  happen to agree, so a panel point reads as corroborated when it is not. The report still looks like a report.
 - **`--verify-group-by source`** — verification buckets by directory by default and merges thin buckets
   into one, so a four-argument panel reaches a single verifier holding a case and its rebuttal together.
   In `source` mode each panelist's case is judged on its own.
@@ -164,8 +181,7 @@ in the option itself** rather than only in the text above it:
 | decide nothing yet | the panel split, or `facts` reports it could not check the thing the case rests on |
 
 Ask with the harness's own question tool, not in prose. Present by `references/present.md` and recommend
-by the table above — SKILL.md Step 6's outcome table belongs to the code review and keys on severity
-counts a triage does not have.
+by the table above — the code-review outcome table there keys on severity counts a triage does not have.
 
 **Never act on the answer before it is given, and never post because the arguments look one-sided.** The
 panel was built to argue; the maintainer decides, and this question is where he does it.

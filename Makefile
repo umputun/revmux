@@ -19,7 +19,7 @@ all: test check-plugins build
 # exactly that, since an agent that runs `make build` breaks the binary supervising it.
 # mv is a rename: the running process keeps its old inode and the new one is a clean file.
 build:
-	go build -ldflags "-X main.revision=$(REV) -s -w" -o .bin/revmux.$(BRANCH) ./app
+	go build -ldflags "-X main.revision=$(REV) -s -w" -o .bin/revmux.$(BRANCH) ./app/revmux
 	cp .bin/revmux.$(BRANCH) .bin/revmux.tmp && mv -f .bin/revmux.tmp .bin/revmux
 
 # symlink rather than copy, so every subsequent `make build` is picked up without reinstalling.
@@ -33,12 +33,17 @@ install: build
 uninstall:
 	rm -f "$(BINDIR)/revmux"
 
-test:
+test: test-scripts
 	go clean -testcache
 	go test -race -coverprofile=coverage.out ./...
 	grep -v "_mock.go" coverage.out | grep -v mocks > coverage_no_mocks.out
 	go tool cover -func=coverage_no_mocks.out
 	rm coverage.out coverage_no_mocks.out
+
+test-scripts:
+	.github/scripts/test-task-state.sh
+	.github/scripts/test-preflight.sh
+	.github/scripts/test-validate-codex-marketplace.sh
 
 lint: lint-go lint-scripts
 
@@ -48,16 +53,22 @@ lint-go:
 # golangci-lint is Go-only, so the shipped shell scripts have their own CI job and would otherwise be
 # checked by nothing local. The command is copied from .github/workflows/ci.yml verbatim: that job
 # pipes shellcheck through xargs, so ANY output fails it, info-level findings included.
+# the helper check is not something shellcheck can express: a backend that hand-rolls its inner command
+# is valid shell, and both trees carry the copy, so the linter and check-plugins both pass it.
 lint-scripts:
-	find . -name '*.sh' -not -path './.git/*' -not -path './vendor/*' -print0 | xargs -0 shellcheck
+	find . -name '*.sh' -not -path './.git/*' -not -path './vendor/*' -not -path './.claude/worktrees/*' -print0 | xargs -0 shellcheck
+	sh .github/scripts/check-sentinel-helpers.sh
 
 # the two skill trees ship to different harnesses and each must be self-contained once installed, so
 # plugins/codex/ is a hand-maintained copy rather than a link. What must not diverge is the content:
 # an edit to one tree's references/ or scripts/ that never reached the other is a skill that behaves
-# one way under claude and another under codex.
+# one way under claude and another under codex. The validator also pins the marketplace source, policy,
+# manifest version, the payload's entry files and the size of both SKILL.md bodies, which the two diffs
+# above do not cover.
 check-plugins:
 	diff -r .claude-plugin/skills/revmux/references plugins/codex/skills/revmux/references
 	diff -r .claude-plugin/skills/revmux/scripts plugins/codex/skills/revmux/scripts
+	python3 .github/scripts/validate-codex-marketplace.py
 	@echo "plugin trees agree"
 
 fmt:
@@ -73,4 +84,4 @@ version:
 	@echo "branch: $(BRANCH), hash: $(HASH), timestamp: $(TIMESTAMP)"
 	@echo "revision: $(REV)"
 
-.PHONY: all build install uninstall test lint lint-go lint-scripts check-plugins fmt race version
+.PHONY: all build install uninstall test test-scripts lint lint-go lint-scripts check-plugins fmt race version

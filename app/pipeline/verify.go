@@ -71,11 +71,12 @@ type verdict struct {
 	Title      string           `json:"title"`
 	Body       string           `json:"body"`
 	Fix        string           `json:"fix"`
+	Reason     string           `json:"reason"`
 }
 
-// run verifies every finding and routes it by the verdict it came back with. Rejected findings are
-// dropped; immaterial and pre-existing move to their own lists, which is why the stage returns a
-// whole report rather than a slice.
+// run verifies every finding and routes it by the verdict it came back with. Rejected, immaterial and
+// pre-existing each move to their own list, which is why the stage returns a whole report rather than
+// a slice; the report keeps rejected findings with their reason for audit.
 func (v *verifier) run(ctx context.Context, rep finding.Report) (finding.Report, error) {
 	groups := v.groupByDir(rep.Findings)
 	if len(groups) == 0 {
@@ -97,6 +98,8 @@ func (v *verifier) run(ctx context.Context, rep finding.Report) (finding.Report,
 	for _, list := range judged {
 		for _, f := range list {
 			switch f.Verdict {
+			case finding.Rejected:
+				rep.Rejected = append(rep.Rejected, f)
 			case finding.Immaterial:
 				rep.Immaterial = append(rep.Immaterial, f)
 			case finding.PreExisting:
@@ -106,8 +109,14 @@ func (v *verifier) run(ctx context.Context, rep finding.Report) (finding.Report,
 			}
 		}
 	}
-	rep.Stats.Tokens += int(v.tokens.Load())
+	rep.Stats.Tokens += v.spent()
 	return rep, nil
+}
+
+// spent is what this stage's own processes reported, summed over every group, failed ones included.
+// run adds it to the report's running total, so the stage entry reads it here rather than from that total.
+func (v *verifier) spent() int {
+	return int(v.tokens.Load())
 }
 
 // compose builds every group's prompt before any of them is dispatched. A prompt tree that does not
@@ -204,8 +213,9 @@ func (v *verifier) runOne(ctx context.Context, g verifyGroup) ([]finding.Finding
 	if err != nil {
 		return nil, err
 	}
-	v.emit(Event{Kind: EventAgentDone, Agent: agent, Text: strconv.Itoa(len(out)) + " of " +
-		strconv.Itoa(len(g.findings)) + " kept" + v.adjusted(g.findings, out)})
+	kept := slices.DeleteFunc(slices.Clone(out), func(f finding.Finding) bool { return f.Verdict == finding.Rejected })
+	v.emit(Event{Kind: EventAgentDone, Agent: agent, Text: strconv.Itoa(len(kept)) + " of " +
+		strconv.Itoa(len(g.findings)) + " kept" + v.adjusted(g.findings, kept)})
 	return out, nil
 }
 
@@ -232,24 +242,21 @@ func (v *verifier) apply(g verifyGroup, raw json.RawMessage) ([]finding.Finding,
 		byID[d.ID] = d
 	}
 
-	kept := make([]finding.Finding, 0, len(g.findings))
+	judged := make([]finding.Finding, 0, len(g.findings))
 	for _, f := range g.findings {
 		d, ok := byID[f.ID]
 		if !ok || !d.known() {
 			f.Verdict = finding.Unverified
-			kept = append(kept, f)
+			judged = append(judged, f)
 			continue
 		}
-		if d.Verdict == finding.Rejected {
-			continue
-		}
-		kept = append(kept, d.applyTo(f))
+		judged = append(judged, d.applyTo(f))
 	}
-	return kept, nil
+	return judged, nil
 }
 
 // rank orders the severity vocabulary so a change between two can be read as a direction. An
-// unrecognized value ranks with minor, since the codex path has no schema enforcing the vocabulary.
+// unrecognized value ranks with minor, since codex and opencode have no schema enforcing the vocabulary.
 func (v *verifier) rank(s finding.Severity) int {
 	switch s {
 	case finding.Critical:
@@ -401,7 +408,7 @@ func (v *verifier) unverified(rep finding.Report) finding.Report {
 	return rep
 }
 
-// known reports whether the model answered with a verdict from the enum. The codex path has no
+// known reports whether the model answered with a verdict from the enum. Codex and opencode have no
 // schema to enforce one, so an unrecognized word must not reach the report as if it were a judgment.
 func (d verdict) known() bool {
 	switch d.Verdict {
@@ -425,7 +432,7 @@ func (d verdict) knownSeverity() bool {
 // applyTo folds one verdict into the finding it judged. Only a refined verdict carries corrections,
 // and an omitted field leaves the original value in place.
 func (d verdict) applyTo(f finding.Finding) finding.Finding {
-	f.Verdict = d.Verdict
+	f.Verdict, f.Reason = d.Verdict, d.Reason
 	if d.Verdict != finding.Refined {
 		return f
 	}

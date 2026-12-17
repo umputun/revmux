@@ -41,6 +41,9 @@ RC_LAUNCH_FAIL=3
 # Anything landing here failed before revmux produced a report, so a code in revmux's vocabulary is not
 # revmux's to claim. Guarded paths never reach it: a command in an `if` condition or followed by `||` is
 # not a `set -e` failure. `-E` above is what extends this into functions and subshells.
+# the guard does not reach inside a command substitution on bash 3.2, the /bin/bash of every mac: there
+# the trap runs in the substitution's own shell and replaces the status the caller meant to read. a
+# substitution whose exact status is passed on therefore clears the trap for itself.
 trap 'rc=$?; if [ "$rc" -le 2 ]; then rc=$RC_LAUNCH_FAIL; fi; exit "$rc"' ERR
 
 # how long to wait for the overlay's inner shell to publish its pid before giving up on it. Only
@@ -53,7 +56,7 @@ REVMUX_BIN=$(command -v revmux 2>/dev/null || true)
 if [ -z "$REVMUX_BIN" ]; then
     echo "error: revmux not found in PATH" >&2
     echo "install: brew install umputun/apps/revmux (macOS)" >&2
-    echo "     or: go install github.com/umputun/revmux/app@latest (installs as 'app', rename it)" >&2
+    echo "     or: go install github.com/umputun/revmux/app/revmux@latest" >&2
     echo "     or: git clone https://github.com/umputun/revmux.git && cd revmux && make install" >&2
     exit 127
 fi
@@ -92,38 +95,76 @@ if [ "$HAS_AUTO_EXIT" -eq 0 ] && [ "$AUTO_EXIT" != "0" ]; then
     REVMUX_CMD="$REVMUX_CMD $(sq "--auto-exit=$AUTO_EXIT")"
 fi
 
-# **revmux spawns claude and codex itself**, so resolving the revmux binary is not enough: the
+# **revmux spawns claude, codex, agy and opencode itself**, so resolving the revmux binary is not enough: the
 # overlay shell needs a PATH that reaches those too. Overlay backends (agterm, tmux display-popup,
 # kitty @ launch, zellij run) start children from a server or app process whose environment predates
 # the user's shell rc files, so a Homebrew or ~/.local/bin claude is otherwise simply not found and
 # every agent degrades. Forward the caller's own PATH plus the variables that decide where the CLIs
-# and revmux look for their configuration.
+# and revmux look for their configuration, and the prompt cache TTL variables, whose presence is what tells
+# revmux the user chose a TTL and keeps it from forcing 5-minute cache on its claude agents.
 #
 # ANTHROPIC_API_KEY is deliberately NOT forwarded: an `env KEY=VAL` prefix puts the value in the
 # process argv where any `ps` can read it. revmux strips that variable from its children by default
 # anyway, so overlay runs use interactive subscription auth. Use headless mode for key-based auth.
+#
+# OPENCODE_CONFIG and OPENCODE_CONFIG_DIR name a file and a directory opencode loads even with project
+# config off. A relative one means a path from here, so it is anchored before the overlay shell changes
+# directory: left relative, it resolves wherever that shell happens to stand.
 ENV_PREFIX=" $(sq "PATH=$PATH")"
-for _name in HOME XDG_CONFIG_HOME CODEX_HOME TMPDIR; do
+for _name in HOME XDG_CONFIG_HOME XDG_DATA_HOME CLAUDE_CONFIG_DIR CODEX_HOME OPENCODE_CONFIG OPENCODE_CONFIG_DIR TMPDIR \
+    FORCE_PROMPT_CACHING_5M CLAUDE_CODE_PROMPT_CACHE_TTL CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL \
+    ENABLE_PROMPT_CACHING_1H ENABLE_PROMPT_CACHING_1H_BEDROCK; do
     if [ "${!_name+x}" = x ]; then
-        ENV_PREFIX="$ENV_PREFIX $(sq "${_name}=${!_name}")"
+        _value=${!_name}
+        case "$_name" in
+            OPENCODE_CONFIG | OPENCODE_CONFIG_DIR)
+                case "$_value" in
+                    "" | /*) ;;
+                    *) _value="$PWD/$_value" ;;
+                esac
+                ;;
+        esac
+        ENV_PREFIX="$ENV_PREFIX $(sq "${_name}=${_value}")"
     fi
 done
-unset _name
+unset _name _value
 REVMUX_CMD="/usr/bin/env$ENV_PREFIX $REVMUX_CMD"
 
 # the report is revmux's stdout and nothing else is, so redirecting it captures exactly the report
 # while the TUI keeps rendering to the tty
 REVMUX_CMD="$REVMUX_CMD > $(sq "$REPORT_FILE") 2> $(sq "$STDERR_FILE")"
 
+# the directory part of the inner command, for the backends whose own launcher cannot set it. It is
+# built here rather than prefixed by the caller because the order matters: `cd X && <publish pid>`
+# loses the pid whenever the cd fails, and await_sentinel then waits out the whole grace period while
+# revmux runs on in whatever directory the overlay happened to start in. Publishing the pid first
+# means a failed cd is recorded within a second, and its own message reaches the launcher through the
+# stderr file print_report_and_exit already surfaces.
+#
+# The failure arm restates RC_LAUNCH_FAIL rather than letting `cd`'s own status through, because that
+# status is not the launcher's to give away: dash exits 2 for a failed cd and bash exits 1, and 2 is
+# revmux's "tool error" - print_report_and_exit passes it on untouched, so a directory the launcher
+# could not enter would be reported as revmux itself failing, on a run where revmux never started.
+run_in() {
+    local cwd="${1:-}"
+    if [ -z "$cwd" ]; then
+        printf '%s' "$REVMUX_CMD"
+        return
+    fi
+    printf 'if cd %s 2> %s; then %s; else (exit %s); fi' \
+        "$(sq "$cwd")" "$(sq "$STDERR_FILE")" "$REVMUX_CMD" "$RC_LAUNCH_FAIL"
+}
+
 # the inner command every sentinel-based backend runs: publish pid, run revmux, write the exit code.
 # The pid is what lets await_sentinel bound its wait - a closed overlay kills the inner shell by
 # SIGHUP before it can write the sentinel, so waiting on the file alone never returns.
+# The optional second argument is the directory to run in; see run_in for why it is not a caller prefix.
 write_rc_cmd() {
     local sentinel="$1"
     # single-quoted format keeps $$/$?/$rc literal for the generated inner script
     # shellcheck disable=SC2016
     printf 'printf "%%s" "$$" > %s.pid; %s; rc=$?; printf "%%s" "$rc" > %s.tmp && mv -f %s.tmp %s' \
-        "$(sq "$sentinel")" "$REVMUX_CMD" "$(sq "$sentinel")" "$(sq "$sentinel")" "$(sq "$sentinel")"
+        "$(sq "$sentinel")" "$(run_in "${2:-}")" "$(sq "$sentinel")" "$(sq "$sentinel")" "$(sq "$sentinel")"
 }
 
 # same as write_rc_cmd, plus the trailing `exit` the emacs launcher needs. The write-then-rename is not
@@ -134,7 +175,27 @@ write_fifo_rc_cmd() {
     local sentinel="$1"
     # shellcheck disable=SC2016
     printf 'printf "%%s" "$$" > %s.pid; %s; rc=$?; printf "%%s" "$rc" > %s.tmp && mv -f %s.tmp %s; exit' \
-        "$(sq "$sentinel")" "$REVMUX_CMD" "$(sq "$sentinel")" "$(sq "$sentinel")" "$(sq "$sentinel")"
+        "$(sq "$sentinel")" "$(run_in "${2:-}")" "$(sq "$sentinel")" "$(sq "$sentinel")" "$(sq "$sentinel")"
+}
+
+# claim this round's sentinel path and arm the cleanup for every artifact the round creates. Every
+# sentinel backend opens with this, so the set of files a round makes and the set its trap removes are
+# stated once rather than nine times - which is how the iTerm2 trap came to name a .pid file nothing
+# on that path ever wrote. LAUNCH_SCRIPT is cleared here so the trap is safe under `set -u` for the
+# backends that never make one, and so it cannot outlive the round that did.
+new_sentinel() {
+    LAUNCH_SCRIPT=""
+    SENTINEL=$(mktemp "$TMPBASE/revmux-done-XXXXXX")
+    rm -f "$SENTINEL"
+    trap 'rm -f "$REPORT_FILE" "$STDERR_FILE" "$SENTINEL" "$SENTINEL.tmp" "$SENTINEL.pid" "$LAUNCH_SCRIPT" || true' EXIT
+}
+
+# write the executable that the backends whose launcher takes a path, rather than a command string,
+# hand to their terminal. Called after new_sentinel, whose trap already covers the file.
+new_launch_script() {
+    LAUNCH_SCRIPT=$(mktemp "$TMPBASE/revmux-launch-XXXXXX")
+    printf '#!/bin/sh\n%s\n' "$1" > "$LAUNCH_SCRIPT"
+    chmod +x "$LAUNCH_SCRIPT"
 }
 
 read_rc() {
@@ -233,6 +294,28 @@ OVERLAY_TITLE="rm: ${DIR_NAME}${TITLE_TASK:+ [$TITLE_TASK]}"
 POPUP_W="${REVMUX_POPUP_WIDTH:-90%}"
 POPUP_H="${REVMUX_POPUP_HEIGHT:-90%}"
 
+# rex: a split beside the agent's own block; rex closes the block when revmux exits. Checked before
+# the agterm recovery below: a rex server started from an agterm shell passes AGTERM_* to its blocks,
+# and the recovery can match an agterm session on the same checkout. The split does not take focus,
+# because the reader watches it while typing to the agent. The session and block are explicit so rex
+# never acts on the focused block of another session.
+if [ "${TERM_PROGRAM:-}" = "rex" ] && [ -n "${REX_SESSION:-}" ] && [ -n "${REX_BLOCK:-}" ]; then
+    if ! command -v rex >/dev/null 2>&1; then
+        echo "error: rex session detected but rex CLI not found" >&2
+        exit "$RC_LAUNCH_FAIL"
+    fi
+    new_sentinel
+    # stdout carries the creation result, which must not land in front of the report
+    if ! rex split -s "$REX_SESSION" -b "$REX_BLOCK" --split=right --cwd "$CWD" --label "$OVERLAY_TITLE" \
+            --focus=false --shell=none -- sh -c "$(write_rc_cmd "$SENTINEL")" >/dev/null; then
+        echo "error: rex split failed" >&2
+        exit "$RC_LAUNCH_FAIL"
+    fi
+    await_sentinel "$SENTINEL" || print_report_and_exit "$RC_LAUNCH_FAIL"
+    rc=$(read_rc "$SENTINEL")
+    print_report_and_exit "${rc:-$RC_LAUNCH_FAIL}"
+fi
+
 # the agtermctl belonging to the RUNNING app, which is not always the one on PATH. agterm exports
 # GHOSTTY_BIN_DIR pointing into its own bundle, and a second install earlier in PATH answers
 # `command -v` while $AGTERM_SOCKET still reaches this one. That CLI is then version-skewed against
@@ -295,7 +378,7 @@ recover_agterm_context
 # --block would surface as an exit code in revmux's own 0/1/2 vocabulary - so ask the CLI rather than
 # assume, and fall back to the floating panel every version has.
 agterm_supports_pane_overlay() {
-    "$AGTERMCTL" session overlay open --help 2>/dev/null | grep -q -- '--pane'
+    grep -q -- '--pane' <<<"$("$AGTERMCTL" session overlay open --help 2>/dev/null)"
 }
 
 # the calling session's split state and its own solid background color, read in one tree call and
@@ -366,8 +449,8 @@ agterm_overlay_tint() {
 
 # agterm: `session overlay open --block` runs revmux over the agent's own session and blocks until it
 # exits, returning revmux's exit code directly - so no sentinel file is needed, unlike every backend
-# below. Checked first so an agterm session uses its native overlay even when a multiplexer is also
-# present. --cwd pins the overlay to the launcher's directory instead of the agent session's own.
+# below. Checked after rex so an agterm session uses its native overlay even when a multiplexer is
+# also present. --cwd pins the overlay to the launcher's directory instead of the agent session's own.
 if [ -n "${AGTERM_SESSION_ID:-}" ] && [ -n "$AGTERMCTL" ]; then
     # Mark the session active for the duration. Deliberately `active` and not `blocked --blink`,
     # which is what an interactive tool would set: a review is work in progress, not a prompt waiting
@@ -408,8 +491,10 @@ if [ -n "${AGTERM_SESSION_ID:-}" ] && [ -n "$AGTERMCTL" ]; then
         esac
     fi
 
+    # --block exits with revmux's own status, and 1 and 2 must reach the caller as they are. the trap is
+    # cleared inside the substitution because bash 3.2 runs it there despite the `||`, turning both into 3.
     rc=0
-    AGTERM_ERR=$(agt session overlay open "$REVMUX_CMD" --target "$AGTERM_SESSION_ID" \
+    AGTERM_ERR=$(trap - ERR; agt session overlay open "$REVMUX_CMD" --target "$AGTERM_SESSION_ID" \
         --cwd "$CWD" "${AGTERM_GEOMETRY[@]}" --block 2>&1 >/dev/null) || rc=$?
     if [ -n "$AGTERM_ERR" ]; then
         printf '%s\n' "$AGTERM_ERR" >&2
@@ -423,7 +508,7 @@ if [ -n "${AGTERM_SESSION_ID:-}" ] && [ -n "$AGTERMCTL" ]; then
     # report, which is also what revmux writes when it exits 2 on a failed archive write - retrying
     # there would run the whole review a second time.
     if [ "$rc" -ne 0 ] && [ "${AGTERM_GEOMETRY[0]}" = "--pane" ] &&
-        printf '%s' "$AGTERM_ERR" | grep -qE 'pane overlay already open|pane not visible'; then
+        grep -qE 'pane overlay already open|pane not visible' <<<"$AGTERM_ERR"; then
         rc=0
         agt session overlay open "$REVMUX_CMD" --target "$AGTERM_SESSION_ID" \
             --cwd "$CWD" --size-percent "${REVMUX_AGTERM_PERCENT:-80}" \
@@ -460,15 +545,8 @@ fi
 
 # zellij: floating pane with a sentinel file for blocking
 if [ -n "${ZELLIJ:-}" ] && command -v zellij >/dev/null 2>&1; then
-    SENTINEL=$(mktemp "$TMPBASE/revmux-done-XXXXXX")
-    rm -f "$SENTINEL"
-    LAUNCH_SCRIPT=$(mktemp "$TMPBASE/revmux-launch-XXXXXX")
-    trap 'rm -f "$REPORT_FILE" "$STDERR_FILE" "$SENTINEL" "$SENTINEL.tmp" "$SENTINEL.pid" "$LAUNCH_SCRIPT" || true' EXIT
-    cat > "$LAUNCH_SCRIPT" <<LAUNCHER
-#!/bin/sh
-$(write_rc_cmd "$SENTINEL")
-LAUNCHER
-    chmod +x "$LAUNCH_SCRIPT"
+    new_sentinel
+    new_launch_script "$(write_rc_cmd "$SENTINEL")"
 
     ZELLIJ_ORIG_TAB_ID=""
     if [ -n "${ZELLIJ_PANE_ID:-}" ] && command -v jq >/dev/null 2>&1; then
@@ -495,15 +573,8 @@ fi
 # herdr: a new fullscreen tab via the herdr CLI. Must precede kitty - inside herdr-in-kitty
 # KITTY_LISTEN_ON is set, so the kitty branch would otherwise open a window herdr cannot composite.
 if [ "${HERDR_ENV:-}" = "1" ] && command -v herdr >/dev/null 2>&1; then
-    SENTINEL=$(mktemp "$TMPBASE/revmux-done-XXXXXX")
-    rm -f "$SENTINEL"
-    LAUNCH_SCRIPT=$(mktemp "$TMPBASE/revmux-launch-XXXXXX")
-    trap 'rm -f "$REPORT_FILE" "$STDERR_FILE" "$SENTINEL" "$SENTINEL.tmp" "$SENTINEL.pid" "$LAUNCH_SCRIPT" || true' EXIT
-    cat > "$LAUNCH_SCRIPT" <<LAUNCHER
-#!/bin/sh
-$(write_rc_cmd "$SENTINEL")
-LAUNCHER
-    chmod +x "$LAUNCH_SCRIPT"
+    new_sentinel
+    new_launch_script "$(write_rc_cmd "$SENTINEL")"
 
     # pin the tab to the caller's workspace: without --workspace, herdr targets the server's focused
     # workspace, which is whatever the user is looking at rather than where the review belongs
@@ -548,13 +619,11 @@ fi
 # kitty: overlay window with a sentinel file for blocking
 KITTY_SOCK="${KITTY_LISTEN_ON:-}"
 if [ -n "$KITTY_SOCK" ] && command -v kitty >/dev/null 2>&1; then
-    SENTINEL=$(mktemp "$TMPBASE/revmux-done-XXXXXX")
-    rm -f "$SENTINEL"
-    trap 'rm -f "$REPORT_FILE" "$STDERR_FILE" "$SENTINEL" "$SENTINEL.tmp" "$SENTINEL.pid" || true' EXIT
+    new_sentinel
 
     KITTY_ARGS=(kitty @ --to "$KITTY_SOCK" launch --type=overlay --title="$OVERLAY_TITLE" --cwd=current)
     [ -n "${KITTY_WINDOW_ID:-}" ] && KITTY_ARGS+=(--match "window_id:${KITTY_WINDOW_ID}")
-    KITTY_ARGS+=(sh -c "cd $(sq "$CWD") && $(write_rc_cmd "$SENTINEL")")
+    KITTY_ARGS+=(sh -c "$(write_rc_cmd "$SENTINEL" "$CWD")")
     "${KITTY_ARGS[@]}" >/dev/null 2>&1
 
     await_sentinel "$SENTINEL" || print_report_and_exit "$RC_LAUNCH_FAIL"
@@ -572,9 +641,7 @@ if [ -n "${WEZTERM_PANE:-}" ]; then
     fi
 
     if [ ${#WEZTERM_CLI[@]} -gt 0 ]; then
-        SENTINEL=$(mktemp "$TMPBASE/revmux-done-XXXXXX")
-        rm -f "$SENTINEL"
-        trap 'rm -f "$REPORT_FILE" "$STDERR_FILE" "$SENTINEL" "$SENTINEL.tmp" "$SENTINEL.pid" || true' EXIT
+        new_sentinel
 
         WEZTERM_PCT="${REVMUX_POPUP_HEIGHT:-90%}"
         WEZTERM_PCT="${WEZTERM_PCT%%%}"
@@ -593,15 +660,8 @@ if is_cmux_session; then
         echo "error: cmux session detected but cmux CLI not found" >&2
         exit "$RC_LAUNCH_FAIL"
     fi
-    SENTINEL=$(mktemp "$TMPBASE/revmux-done-XXXXXX")
-    rm -f "$SENTINEL"
-    LAUNCH_SCRIPT=$(mktemp "$TMPBASE/revmux-launch-XXXXXX")
-    trap 'rm -f "$REPORT_FILE" "$STDERR_FILE" "$SENTINEL" "$SENTINEL.tmp" "$SENTINEL.pid" "$LAUNCH_SCRIPT" || true' EXIT
-    cat > "$LAUNCH_SCRIPT" <<LAUNCHER
-#!/bin/sh
-$(write_rc_cmd "$SENTINEL")
-LAUNCHER
-    chmod +x "$LAUNCH_SCRIPT"
+    new_sentinel
+    new_launch_script "$(write_rc_cmd "$SENTINEL" "$CWD")"
 
     CMUX_NEW=$(cmux new-split down 2>&1) || true
     CMUX_SURF=$(echo "$CMUX_NEW" | grep -o 'surface:[0-9]*' | head -1 || true)
@@ -620,15 +680,8 @@ fi
 
 # ghostty: split pane via AppleScript (macOS, Ghostty 1.3.0+)
 if [ "${TERM_PROGRAM:-}" = "ghostty" ] && command -v osascript >/dev/null 2>&1; then
-    SENTINEL=$(mktemp "$TMPBASE/revmux-done-XXXXXX")
-    rm -f "$SENTINEL"
-    LAUNCH_SCRIPT=$(mktemp "$TMPBASE/revmux-launch-XXXXXX")
-    trap 'rm -f "$REPORT_FILE" "$STDERR_FILE" "$SENTINEL" "$SENTINEL.tmp" "$SENTINEL.pid" "$LAUNCH_SCRIPT" || true' EXIT
-    cat > "$LAUNCH_SCRIPT" <<LAUNCHER
-#!/bin/sh
-$(write_rc_cmd "$SENTINEL")
-LAUNCHER
-    chmod +x "$LAUNCH_SCRIPT"
+    new_sentinel
+    new_launch_script "$(write_rc_cmd "$SENTINEL")"
 
     if ! GHOSTTY_TERM_ID=$(osascript - "$LAUNCH_SCRIPT" "$CWD" <<'APPLESCRIPT'
 on run argv
@@ -666,25 +719,15 @@ fi
 
 # iterm2: split pane via AppleScript (macOS)
 if [ -n "${ITERM_SESSION_ID:-}" ] && command -v osascript >/dev/null 2>&1; then
-    SENTINEL=$(mktemp "$TMPBASE/revmux-done-XXXXXX")
-    rm -f "$SENTINEL"
-    LAUNCH_SCRIPT=$(mktemp "$TMPBASE/revmux-launch-XXXXXX")
-    trap 'rm -f "$REPORT_FILE" "$STDERR_FILE" "$SENTINEL" "$SENTINEL.tmp" "$SENTINEL.pid" "$LAUNCH_SCRIPT" || true' EXIT
-    cat > "$LAUNCH_SCRIPT" <<LAUNCHER
-#!/bin/sh
-cd "\$1" && $REVMUX_CMD; rc=\$?; printf "%s" "\$rc" > "\$2.tmp" && mv -f "\$2.tmp" "\$2"
-LAUNCHER
-    chmod +x "$LAUNCH_SCRIPT"
+    new_sentinel
+    new_launch_script "$(write_rc_cmd "$SENTINEL" "$CWD")"
 
     # ITERM_SESSION_ID is "w0t0p0:UUID"; the AppleScript session id is the UUID part
     ITERM_UUID="${ITERM_SESSION_ID##*:}"
-    ITERM_NEW_SESSION=$(osascript - "$ITERM_UUID" "$LAUNCH_SCRIPT" "$CWD" "$SENTINEL" <<'APPLESCRIPT' 2>&1
+    ITERM_NEW_SESSION=$(osascript - "$ITERM_UUID" "$LAUNCH_SCRIPT" <<'APPLESCRIPT' 2>&1
 on run argv
     set targetId to item 1 of argv
-    set launchScript to item 2 of argv
-    set cwd to item 3 of argv
-    set sentinel to item 4 of argv
-    set cmd to quoted form of launchScript & " " & quoted form of cwd & " " & quoted form of sentinel
+    set cmd to quoted form of (item 2 of argv)
     tell application id "com.googlecode.iterm2"
         repeat with w in windows
             repeat with t in tabs of w
@@ -739,15 +782,8 @@ fi
 
 # emacs vterm: a new vterm buffer via emacsclient
 if [ "${INSIDE_EMACS:-}" = "vterm" ] && command -v emacsclient >/dev/null 2>&1; then
-    SENTINEL=$(mktemp "$TMPBASE/revmux-done-XXXXXX")
-    rm -f "$SENTINEL"
-    LAUNCH_SCRIPT=$(mktemp "$TMPBASE/revmux-launch-XXXXXX")
-    trap 'rm -f "$REPORT_FILE" "$STDERR_FILE" "$SENTINEL" "$SENTINEL.tmp" "$SENTINEL.pid" "$LAUNCH_SCRIPT" || true' EXIT
-    cat > "$LAUNCH_SCRIPT" <<LAUNCHER
-#!/bin/sh
-cd $(sq "$CWD") && $(write_fifo_rc_cmd "$SENTINEL")
-LAUNCHER
-    chmod +x "$LAUNCH_SCRIPT"
+    new_sentinel
+    new_launch_script "$(write_fifo_rc_cmd "$SENTINEL" "$CWD")"
 
     # find the calling vterm shell PID (a direct child of Emacs) to tag the caller's frame
     EMACS_PID=$(emacsclient --eval '(emacs-pid)' 2>/dev/null | tr -d '"')
@@ -791,6 +827,6 @@ LAUNCHER
     print_report_and_exit "${rc:-$RC_LAUNCH_FAIL}"
 fi
 
-echo "error: no overlay terminal available (requires agterm, tmux, zellij, herdr, kitty, wezterm, cmux, ghostty, iTerm2, or emacs vterm)" >&2
+echo "error: no overlay terminal available (requires rex, agterm, tmux, zellij, herdr, kitty, wezterm, cmux, ghostty, iTerm2, or emacs vterm)" >&2
 echo "hint: run revmux directly with --no-tui for headless mode" >&2
 exit "$RC_LAUNCH_FAIL"

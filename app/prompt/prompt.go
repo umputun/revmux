@@ -182,6 +182,15 @@ func (s *Set) Provenance() []FileOrigin {
 	return out
 }
 
+// Origin reports which layer won one loaded file, or false for a path that did not load.
+func (s *Set) Origin(relPath string) (FileOrigin, bool) {
+	ref, ok := s.files[relPath]
+	if !ok {
+		return FileOrigin{}, false
+	}
+	return FileOrigin{Path: relPath, Layer: ref.layer, Source: ref.source, Hash: ref.hash}, true
+}
+
 // Content is the unparsed bytes of the file that won the precedence chain for relPath, front matter
 // included. revmux init writes these, so anything stripped here produces a tree that fails to load.
 func (s *Set) Content(relPath string) ([]byte, error) {

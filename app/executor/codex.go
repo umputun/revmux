@@ -38,6 +38,10 @@ var codexHeaderKeys = []string{"model", "sandbox", "reasoning effort"}
 // so the marker only arms the read.
 const codexTokensMarker = "tokens used"
 
+// codexExecMarker is the line codex prints above each command as it starts. One its sandbox refuses to
+// start prints nothing.
+const codexExecMarker = "exec"
+
 // Codex runs the codex CLI. Its stdout is prose rather than stream-json, so the output contract rides on
 // the prompt and the answer is extracted from whatever the process printed.
 type Codex struct {
@@ -98,6 +102,7 @@ func (c *Codex) Run(ctx context.Context, req Request, sink EventSink) (Result, e
 	res.RequestedModel = req.Model
 	res.ActualModel = errs.model
 	res.Tokens = errs.total()
+	res.SandboxRefused = !errs.ran && c.commandRefused(errs.id)
 	if err != nil {
 		return res, err
 	}
@@ -108,7 +113,12 @@ func (c *Codex) Run(ctx context.Context, req Request, sink EventSink) (Result, e
 }
 
 func (c *Codex) args(req Request) []string {
-	argv := []string{"exec", "--sandbox", "read-only"}
+	sandbox := c.opts.CodexSandbox
+	if sandbox == "" {
+		sandbox = "read-only"
+	}
+	// a configured approval reviewer can let commands run outside the selected sandbox.
+	argv := []string{"exec", "--skip-git-repo-check", "--sandbox", sandbox, "-c", "approval_policy=never"}
 	if req.Model != "" {
 		argv = append(argv, "-m", req.Model)
 	}
@@ -118,9 +128,9 @@ func (c *Codex) args(req Request) []string {
 	return argv
 }
 
-// CodexOutputContract is codex's substitute for claude's --json-schema, appended to every prompt Run
-// dispatches. The schema comes off the request, so a codex entry running synthesis or verify asks for
-// that stage's shape. Exported because Run appends it after the caller archived the composed prompt, and
+// CodexOutputContract is the substitute for claude's --json-schema that codex and opencode append to
+// every prompt they dispatch, neither having a schema flag. The schema comes off the request, so an entry
+// running synthesis or verify asks for that stage's shape. Exported because Run appends it after the caller archived the composed prompt, and
 // an archived prompt missing it describes a run that did not happen.
 func CodexOutputContract(schema json.RawMessage) string {
 	if len(schema) == 0 {
@@ -222,7 +232,8 @@ type codexStderr struct {
 	wantTokens bool
 	atEnd      bool          // the accepted count is still the last thing stderr printed
 	session    chan<- string // receives the session id once the banner surfaces it, buffered, sent once
-	sentID     bool
+	id         string        // the session id, kept for reading the finished rollout
+	ran        bool          // codex started at least one command, whatever became of it
 }
 
 func newCodexStderr(emit func(Event), session chan<- string) *codexStderr {
@@ -239,11 +250,14 @@ func (s *codexStderr) line(l string) {
 	if s.diagnostic(l) {
 		s.diag = strings.TrimSpace(l)
 	}
+	if strings.TrimSpace(l) == codexExecMarker {
+		s.ran = true
+	}
 	// the id that names the rollout file, which is where codex's actual activity goes. Sent once,
 	// non-blocking, so a missing reader cannot stall the stderr drain and wedge the process.
-	if !s.sentID && s.session != nil {
+	if s.id == "" && s.session != nil {
 		if id := s.sessionID(l); id != "" {
-			s.sentID = true
+			s.id = id
 			select {
 			case s.session <- id:
 			default:

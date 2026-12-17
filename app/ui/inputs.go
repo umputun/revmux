@@ -3,7 +3,6 @@ package ui
 import (
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -68,13 +67,5 @@ func (m Model) verbatimLine(line string) []string {
 	return strings.Split(ansi.Hardwrap(expandTabs(line, termTabStop), max(1, m.view.width()), true), "\n")
 }
 
-// visibleMetadata replaces every control character before caller-provided identity or filesystem
-// metadata reaches the terminal. Content is validated separately by the snapshotter.
-func (Model) visibleMetadata(text string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return '\uFFFD'
-		}
-		return r
-	}, text)
-}
+// visibleMetadata covers identity and filesystem metadata; content is validated by the snapshotter.
+func (Model) visibleMetadata(text string) string { return visibleText(text) }

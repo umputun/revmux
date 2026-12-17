@@ -40,7 +40,7 @@ func TestDefaults_FocusedRoster(t *testing.T) {
 	assert.Equal(t, AgentSpec{Name: "bugs", Lenses: []string{"bugs"}, Executor: "claude",
 		Model: "opus", Effort: "high", Color: "6", ColorName: "cyan"}, specs[0])
 	assert.Equal(t, AgentSpec{Name: "adversarial", Lenses: []string{"adversarial"}, Executor: "codex",
-		Model: "gpt-5.6-sol", Effort: "high", Color: "3", ColorName: "yellow"}, specs[1],
+		Model: "gpt-6.2-sol", Effort: "high", Color: "3", ColorName: "yellow"}, specs[1],
 		"the adversarial entry composes a lens, not a prompt file of its own")
 }
 
@@ -65,8 +65,9 @@ func TestDefaults_EveryProfileResolvesItsRoster(t *testing.T) {
 	set, err := Load(LoadOpts{})
 	require.NoError(t, err)
 	known := set.LensNames()
-	require.Len(t, set.ProfileNames(), 8,
-		"the shipped set is comprehensive, focused, final, claude-only, codex-only, grill-me, triage and expert")
+	require.Len(t, set.ProfileNames(), 9,
+		"the shipped set is comprehensive, comprehensive-plus, focused, final, claude-only, codex-only, grill-me, "+
+			"triage and expert")
 
 	for _, name := range set.ProfileNames() {
 		p, err := set.Profile(name)
@@ -129,7 +130,7 @@ func TestDefaults_CodexOnlyRunsEveryStageOnCodex(t *testing.T) {
 		st, stErr := p.Stage(set, stage)
 		require.NoError(t, stErr)
 		assert.Equal(t, "codex", st.Executor, stage)
-		assert.Equal(t, "gpt-5.6-sol", st.Model, "%s inherits the profile's own model", stage)
+		assert.Equal(t, "gpt-6.2-sol", st.Model, "%s inherits the profile's own model", stage)
 		assert.Equal(t, "high", st.Effort, "%s inherits the profile's own effort", stage)
 	}
 
@@ -140,7 +141,7 @@ func TestDefaults_CodexOnlyRunsEveryStageOnCodex(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, override, 1)
 	assert.Equal(t, "codex", override[0].Executor)
-	assert.Equal(t, "gpt-5.6-sol", override[0].Model)
+	assert.Equal(t, "gpt-6.2-sol", override[0].Model)
 
 	claude, err := set.Profile("claude-only")
 	require.NoError(t, err)
@@ -168,10 +169,9 @@ func TestDefaults_ComprehensiveRoster(t *testing.T) {
 	assert.Equal(t, AgentSpec{Name: "docs+tests", Lenses: []string{"docs", "tests", "comments"},
 		Executor: "claude", Model: "opus", Effort: "high", Color: "2", ColorName: "green"}, specs[2],
 		"comments rides with docs rather than taking a slot of its own: the two overlap on a stale doc "+
-			"comment, so one process settles that where two would both report it, and a fifth agent "+
-			"would queue behind the default --max-parallel of 4")
+			"comment, so one process settles that where two would both report it")
 	assert.Equal(t, AgentSpec{Name: "adversarial", Lenses: []string{"adversarial"}, Executor: "codex",
-		Model: "gpt-5.6-sol", Effort: "high", Color: "3", ColorName: "yellow"}, specs[3],
+		Model: "gpt-6.2-sol", Effort: "high", Color: "3", ColorName: "yellow"}, specs[3],
 		"adversarial is a peer source in the default roster, not a second pass over the others")
 
 	var carried []string
@@ -182,6 +182,28 @@ func TestDefaults_ComprehensiveRoster(t *testing.T) {
 		[]string{"bugs", "impl", "architecture", "quality", "docs", "tests", "comments", "adversarial"}, carried,
 		"the flagship profile carries every code-review lens exactly once; the triage lenses belong to a "+
 			"review shape it does not run")
+}
+
+func TestDefaults_ComprehensivePlusRoster(t *testing.T) {
+	set, err := Load(LoadOpts{})
+	require.NoError(t, err)
+	base, err := set.Profile("comprehensive")
+	require.NoError(t, err)
+	p, err := set.Profile("comprehensive-plus")
+	require.NoError(t, err)
+	assert.Equal(t, base.Body, p.Body)
+
+	baseSpecs, err := base.Roster(nil, set.LensNames())
+	require.NoError(t, err)
+	specs, err := p.Roster(nil, set.LensNames())
+	require.NoError(t, err)
+	require.Len(t, specs, 5)
+
+	assert.Equal(t, baseSpecs[:3], specs[:3])
+	assert.Equal(t, AgentSpec{Name: "adversarial-codex", Lenses: []string{"adversarial"}, Executor: "codex",
+		Model: "gpt-6.2-sol", Effort: "high", Color: "3", ColorName: "yellow"}, specs[3])
+	assert.Equal(t, AgentSpec{Name: "adversarial-agy", Lenses: []string{"adversarial"}, Executor: "agy",
+		Model: "gemini-4-neon", Effort: "high", Color: "11", ColorName: "bright-yellow"}, specs[4])
 }
 
 func TestDefaults_TriageRoster(t *testing.T) {
@@ -201,12 +223,12 @@ func TestDefaults_TriageRoster(t *testing.T) {
 	assert.Equal(t, AgentSpec{Name: "antithesis", Lenses: []string{"antithesis"}, Executor: "claude",
 		Model: "opus", Effort: "high", Color: "5", ColorName: "magenta"}, specs[2])
 	assert.Equal(t, AgentSpec{Name: "cost", Lenses: []string{"cost"}, Executor: "codex",
-		Model: "gpt-5.6-sol", Effort: "high", Color: "3", ColorName: "yellow"}, specs[3],
+		Model: "gpt-6.2-sol", Effort: "high", Color: "3", ColorName: "yellow"}, specs[3],
 		"cost takes the codex slot because it only reads code: a sandbox with no network cannot empty it, "+
 			"and losing codex costs one input rather than the panel's opposition")
 
 	assert.Contains(t, p.Description, "--no-synthesis",
-		"a bare --profile triage runs the drop rule over arguments that are single-source by construction")
+		"a bare --profile triage boosts confidence on agreement between panelists told to disagree")
 	body := strings.Join(strings.Fields(p.Body), " ")
 	assert.Contains(t, body, "Leave the file field empty when the point is not about a line of code",
 		"the finder schema requires file and describes it as a path, so the profile is the counterweight")
@@ -366,7 +388,7 @@ func TestDefaults_LensesStayExecutorAgnostic(t *testing.T) {
 		body, err := set.lens(l.Name)
 		require.NoError(t, err)
 		lower := strings.ToLower(body)
-		for _, banned := range []string{"json", "schema", "claude", "codex"} {
+		for _, banned := range []string{"json", "schema", "claude", "codex", "agy", "opencode"} {
 			assert.NotContains(t, lower, banned,
 				"lens %s must not carry an output contract or name a binary", l.Name)
 		}

@@ -17,6 +17,7 @@ type Report struct {
 	OpenQuestions []Finding    `json:"open_questions"`
 	PreExisting   []Finding    `json:"pre_existing"`
 	Immaterial    []Finding    `json:"immaterial"`
+	Rejected      []Finding    `json:"rejected"`
 	Stats         Stats        `json:"stats"`
 }
 
@@ -37,7 +38,8 @@ type SourceStatus struct {
 }
 
 // SourceStat is one agent's outcome. RequestedModel and ActualModel differ whenever the CLI
-// silently ignored the requested model, which it does, so both are reported.
+// silently ignored the requested model, which it does, so both are reported. ActualModel is empty for
+// opencode, whose stream names no model, and that is not a mismatch.
 type SourceStat struct {
 	Name           string   `json:"name"`
 	Lenses         []string `json:"lenses"`
@@ -48,7 +50,8 @@ type SourceStat struct {
 
 	// Tokens is what the agent's own CLI reported, and it is not the same quantity across executors —
 	// never compare one executor's number with another's. claude sums input, output and both cache
-	// counters; codex prints one number after its "tokens used" footer. In one measured corpus claude
+	// counters; agy sums input, output and cache reads; opencode sums input, output, reasoning and both
+	// cache counters over its steps; codex prints one number after its "tokens used" footer. In one measured corpus claude
 	// agents ranged 0.11M-7.0M per round while the codex peer sat flat at 0.12-0.17M, which is mostly
 	// the two definitions rather than two costs. It is honest per agent and over time for that agent.
 	Tokens int `json:"tokens"`
@@ -70,13 +73,14 @@ type Stats struct {
 	Stages     []StageRun `json:"stages"`
 }
 
-// StageRun is one pipeline stage: how long it took and which runner it was resolved to. A profile can
-// override that runner, so nothing else in a finished round says which binary synthesized it. The fields
-// carry the requested triple, never the model that answered — verify fans out into one process per
-// group. The find stage leaves all three empty; its runners are the per-agent rows.
+// StageRun is one pipeline stage: how long it took, what it spent, and which runner it was resolved to.
+// A profile can override that runner, so nothing else in a finished round says which binary synthesized
+// it. The runner fields carry the requested triple, never the model that answered — verify fans out into
+// one process per group. The find stage leaves the runner fields empty; its runners are the per-agent rows.
 type StageRun struct {
 	Name       string `json:"name"`
 	DurationMS int64  `json:"duration_ms"`
+	Tokens     int    `json:"tokens"`
 	Executor   string `json:"executor,omitempty"`
 	Model      string `json:"model,omitempty"`
 	Effort     string `json:"effort,omitempty"`
@@ -120,6 +124,7 @@ func (r Report) Markdown(w io.Writer) error {
 	out = append(out, r.listLines("Open questions", r.OpenQuestions)...)
 	out = append(out, r.listLines("Pre-existing", r.PreExisting)...)
 	out = append(out, r.listLines("Immaterial", r.Immaterial)...)
+	out = append(out, r.listLines("Rejected", r.Rejected)...)
 	out = append(out, r.sourcesLines()...)
 	for len(out) > 0 && out[len(out)-1] == "" {
 		out = out[:len(out)-1]
@@ -142,7 +147,7 @@ func (r Report) JSON(w io.Writer) error {
 }
 
 // Above returns the report with findings below minConfidence removed. Open questions,
-// pre-existing and immaterial findings pass through untouched: they are never boosted or
+// pre-existing, immaterial and rejected findings pass through untouched: they are never boosted or
 // dropped, and filtering them by confidence would discard what the reviewer most needs.
 func (r Report) Above(minConfidence int) Report {
 	out := r
@@ -241,6 +246,7 @@ func (r Report) withEmptyLists() Report {
 	out.OpenQuestions = r.normalizeList(r.OpenQuestions)
 	out.PreExisting = r.normalizeList(r.PreExisting)
 	out.Immaterial = r.normalizeList(r.Immaterial)
+	out.Rejected = r.normalizeList(r.Rejected)
 	if out.Sources.DegradedSources == nil {
 		out.Sources.DegradedSources = []string{}
 	}

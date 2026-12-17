@@ -53,6 +53,7 @@ type ModelConfig struct {
 	Run     string
 	Profile string
 	Inputs  []InputDocument
+	Roots   DisplayRoots
 
 	// AutoExit closes the browser on its own that long after the report arrives, counting down in the
 	// header, and any key cancels it. Zero waits for the reader instead, which is the default: a run
@@ -65,9 +66,10 @@ type ModelConfig struct {
 	Output io.Writer
 }
 
-// InputDocument is one caller-provided input captured before the review starts. Package main owns
-// filesystem access and hands immutable values over; app/ui only renders them.
+// InputDocument is one caller-provided input as it was when read. Package main owns filesystem access
+// and hands immutable values over; app/ui and app/web only render them.
 type InputDocument struct {
+	Name     string // tells documents apart for a reader that picks one by name, since labels can repeat
 	Label    string
 	Path     string
 	Content  string
@@ -252,6 +254,16 @@ func (m *Model) apply(ev pipeline.Event) {
 	if ev.Kind == pipeline.EventStage {
 		m.stage = ev.Stage
 		m.combined.push(combinedEntry{at: ev.At, text: ev.Stage})
+		return
+	}
+	if ev.Kind == pipeline.EventResolved && ev.Launch != nil {
+		for _, rows := range m.cfg.Roots.Items(*ev.Launch) {
+			m.combined.push(combinedEntry{at: ev.At, launch: rows})
+		}
+		return
+	}
+	if ev.Kind == pipeline.EventRunCanceled {
+		m.combined.push(combinedEntry{at: ev.At, text: "canceled during " + ev.Stage + ": " + ev.Text})
 		return
 	}
 

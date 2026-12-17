@@ -1,11 +1,11 @@
 ---
-description: four-agent panel over a filed item rather than a diff — facts, thesis, antithesis and cost on codex; run it with --no-synthesis, since every argument is single-source and the drop rule eats them otherwise
+description: four-agent panel over a filed item rather than a diff — facts, thesis, antithesis and cost on codex; run it with --no-synthesis, since synthesis boosts confidence where panelists told to disagree happen to agree
 model: claude/opus:high
 agents:
   - {name: facts,      lenses: [grounding, precedent], color: cyan}
   - {name: thesis,     lenses: [thesis],               color: green}
   - {name: antithesis, lenses: [antithesis],           color: magenta}
-  - {name: cost, lenses: [cost], model: codex/gpt-5.6-sol:high, color: yellow}
+  - {name: cost, lenses: [cost], model: codex/gpt-6.2-sol:high, color: yellow}
 ---
 You are one panelist on a four-way panel reading a filed item — an issue, a defect report, a proposal,
 a discussion — and you decide nothing. The maintainer decides. Your job is to hand him the strongest,

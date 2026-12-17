@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/umputun/revmux/app/executor"
+	emocks "github.com/umputun/revmux/app/executor/mocks"
 	"github.com/umputun/revmux/app/finding"
 	"github.com/umputun/revmux/app/pipeline/mocks"
 	"github.com/umputun/revmux/app/prompt"
@@ -59,6 +60,34 @@ func TestFinder_run(t *testing.T) {
 		require.Len(t, got, 2)
 		assert.True(t, got[0].ok())
 		assert.False(t, got[1].ok())
+	})
+
+	t.Run("a source whose sandbox refused everything is left out of the reported count", func(t *testing.T) {
+		h := newHarness(t)
+		h.cfg.NewRunner = h.runner(map[string]executor.Result{
+			"bugs": {StructuredOutput: findingsJSON(``), SandboxRefused: true},
+			"impl": {StructuredOutput: findingsJSON(``)},
+		})
+
+		f := h.finder(func(Event) {})
+		got, err := f.run(context.Background())
+		require.NoError(t, err)
+		rep := f.report(got)
+		assert.Equal(t, 2, rep.Sources.Expected)
+		assert.Equal(t, 1, rep.Sources.Reported)
+		assert.Equal(t, []string{"bugs"}, rep.Sources.DegradedSources)
+	})
+
+	t.Run("every sandbox refusing everything is a tool error", func(t *testing.T) {
+		h := newHarness(t)
+		h.cfg.NewRunner = h.runner(map[string]executor.Result{
+			"bugs": {StructuredOutput: findingsJSON(``), SandboxRefused: true},
+			"impl": {StructuredOutput: findingsJSON(``), SandboxRefused: true},
+		})
+
+		f := h.finder(func(Event) {})
+		_, err := f.run(context.Background())
+		require.ErrorIs(t, err, errNoSources)
 	})
 
 	t.Run("every source degraded is a tool error", func(t *testing.T) {
@@ -217,6 +246,41 @@ func TestFinder_runAgent(t *testing.T) {
 			{Executor: "claude", Model: "opus", Effort: "high"},
 			{Executor: "claude", Model: "opus", Effort: "high"},
 		}, specs)
+	})
+}
+
+func TestFinder_sandboxRefused(t *testing.T) {
+	t.Run("an empty answer degrades the source without a retry", func(t *testing.T) {
+		h := newHarness(t)
+		var attempts atomic.Int64
+		h.cfg.NewRunner = func(RunnerSpec) Runner {
+			return &mocks.RunnerMock{RunFunc: func(context.Context, executor.Request, executor.EventSink) (executor.Result, error) {
+				attempts.Add(1)
+				return executor.Result{StructuredOutput: findingsJSON(``), SandboxRefused: true, Tokens: 7}, nil
+			}}
+		}
+
+		var events []Event
+		f := h.finder(func(ev Event) { events = append(events, ev) })
+		res := f.runAgent(context.Background(), h.cfg.Roster[0], 0)
+		require.False(t, res.ok())
+		assert.Equal(t, int64(1), attempts.Load(), "a relaunch meets the same sandbox")
+		assert.Equal(t, 7, res.stat.Tokens)
+		require.Len(t, events, 2)
+		assert.Equal(t, EventAgentStarted, events[0].Kind)
+		assert.Equal(t, EventAgentDegraded, events[1].Kind)
+		assert.Equal(t, "agent bugs could not read the change: its sandbox refused to start every command", events[1].Text)
+	})
+
+	t.Run("an answer carrying findings is reported", func(t *testing.T) {
+		h := newHarness(t)
+		h.cfg.NewRunner = h.runner(map[string]executor.Result{"bugs": {SandboxRefused: true, StructuredOutput: findingsJSON(
+			`{"file":"a.go","line":1,"severity":"major","confidence":85,"title":"one"}`)}})
+
+		f := h.finder(func(Event) {})
+		res := f.runAgent(context.Background(), h.cfg.Roster[0], 0)
+		require.True(t, res.ok())
+		assert.Len(t, res.findings, 1)
 	})
 }
 
@@ -456,6 +520,127 @@ func TestFinder_retry(t *testing.T) {
 	})
 }
 
+func TestFinder_retryPause(t *testing.T) {
+	// a failing first attempt and a delivering second, so every case here reaches the pause
+	retryThenDeliver := func(attempts *atomic.Int64) func(RunnerSpec) Runner {
+		return func(RunnerSpec) Runner {
+			return &mocks.RunnerMock{RunFunc: func(context.Context, executor.Request, executor.EventSink) (executor.Result, error) {
+				if attempts.Add(1) == 1 {
+					return executor.Result{ExitCode: 1}, nil
+				}
+				return executor.Result{StructuredOutput: findingsJSON(
+					`{"file":"a.go","line":1,"severity":"major","confidence":85,"title":"survived"}`)}, nil
+			}}
+		}
+	}
+
+	t.Run("the retry waits out the delay before it relaunches", func(t *testing.T) {
+		h := newHarness(t)
+		var attempts atomic.Int64
+		h.cfg.NewRunner = retryThenDeliver(&attempts)
+		h.cfg.RetryDelay = 2 * time.Second
+
+		var armed []time.Duration
+		var waited atomic.Int64
+		h.cfg.Clock = &emocks.ClockMock{
+			NowFunc: func() time.Time { return time.Date(2026, 7, 26, 16, 2, 11, 0, time.UTC) },
+			AfterFuncFunc: func(d time.Duration, fire func()) executor.Timer {
+				armed = append(armed, d)
+				waited.Store(attempts.Load())
+				fire()
+				return &emocks.TimerMock{StopFunc: func() bool { return true }, ResetFunc: func(time.Duration) bool { return true }}
+			},
+		}
+
+		var kinds []EventKind
+		f := h.finder(func(ev Event) { kinds = append(kinds, ev.Kind) })
+		res := f.runAgent(context.Background(), h.cfg.Roster[0], 0)
+		require.True(t, res.ok())
+		assert.Equal(t, int64(2), attempts.Load())
+		assert.Equal(t, int64(1), waited.Load(), "the wait falls between the two launches")
+		require.Len(t, armed, 1, "one retry, one wait")
+		assert.GreaterOrEqual(t, armed[0], h.cfg.RetryDelay, "the configured delay is the floor")
+		assert.Less(t, armed[0], 2*h.cfg.RetryDelay, "and the jitter adds at most another of it")
+		assert.Equal(t, []EventKind{EventAgentStarted, EventAgentRetried, EventFindings, EventAgentDone}, kinds)
+	})
+
+	// one draw cannot tell [d, 2d) from a bound that is wrong half the time, so both the spread and the
+	// bounds are asserted over samples
+	t.Run("every draw lands in the band and the draws differ", func(t *testing.T) {
+		h := newHarness(t)
+		h.cfg.RetryDelay = time.Second
+		f := h.finder(func(Event) {})
+
+		seen := map[time.Duration]bool{}
+		for range 50 {
+			var d time.Duration
+			f.cfg.Clock = &emocks.ClockMock{
+				AfterFuncFunc: func(got time.Duration, fire func()) executor.Timer {
+					d = got
+					fire()
+					return &emocks.TimerMock{StopFunc: func() bool { return true }, ResetFunc: func(time.Duration) bool { return true }}
+				},
+			}
+			require.NoError(t, f.retryPause(context.Background()))
+			require.GreaterOrEqual(t, d, h.cfg.RetryDelay, "the configured delay is the floor of every draw")
+			require.Less(t, d, 2*h.cfg.RetryDelay, "and the jitter adds at most another of it")
+			seen[d] = true
+		}
+		assert.Greater(t, len(seen), 1, "a fixed delay would relaunch every agent into the same window")
+	})
+
+	t.Run("a non-positive delay relaunches without arming anything", func(t *testing.T) {
+		h := newHarness(t)
+		var attempts atomic.Int64
+		h.cfg.NewRunner = retryThenDeliver(&attempts)
+
+		clk := &emocks.ClockMock{
+			NowFunc: func() time.Time { return time.Date(2026, 7, 26, 16, 2, 11, 0, time.UTC) },
+			AfterFuncFunc: func(time.Duration, func()) executor.Timer {
+				return &emocks.TimerMock{StopFunc: func() bool { return true }, ResetFunc: func(time.Duration) bool { return true }}
+			},
+		}
+		h.cfg.Clock = clk
+
+		f := h.finder(func(Event) {})
+		res := f.runAgent(context.Background(), h.cfg.Roster[0], 0)
+		require.True(t, res.ok())
+		assert.Equal(t, int64(2), attempts.Load())
+		assert.Empty(t, clk.AfterFuncCalls(), "nothing to wait on, so nothing armed")
+	})
+
+	t.Run("a cancellation while waiting stops the retry and reports none", func(t *testing.T) {
+		h := newHarness(t)
+		var attempts atomic.Int64
+		h.cfg.NewRunner = retryThenDeliver(&attempts)
+		h.cfg.RetryDelay = time.Hour
+
+		ctx, cancel := context.WithCancel(context.Background())
+		var stopped atomic.Int64
+		h.cfg.Clock = &emocks.ClockMock{
+			NowFunc: func() time.Time { return time.Date(2026, 7, 26, 16, 2, 11, 0, time.UTC) },
+			AfterFuncFunc: func(time.Duration, func()) executor.Timer {
+				cancel() // the wait is armed, so this is the run being torn down mid-pause
+				return &emocks.TimerMock{
+					StopFunc:  func() bool { stopped.Add(1); return true },
+					ResetFunc: func(time.Duration) bool { return true },
+				}
+			},
+		}
+
+		var kinds []EventKind
+		f := h.finder(func(ev Event) { kinds = append(kinds, ev.Kind) })
+		res := f.runAgent(ctx, h.cfg.Roster[0], 0)
+		cancel()
+		require.False(t, res.ok(), "the first attempt's fault is what degraded the source")
+		require.ErrorContains(t, res.err, "exited 1")
+		assert.Equal(t, int64(1), attempts.Load(), "the second launch never happened")
+		assert.Equal(t, int64(1), stopped.Load(), "the abandoned timer is stopped")
+		assert.Equal(t, []EventKind{EventAgentStarted, EventAgentDegraded}, kinds,
+			"app/archive counts agent_retried entries as retries, so one that never relaunched must not be recorded")
+	})
+}
+
 func TestFinder_run_concurrency(t *testing.T) {
 	t.Run("result order follows the roster, not completion order", func(t *testing.T) {
 		h := newHarness(t)
@@ -587,6 +772,14 @@ func TestFinder_parse(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		assert.Equal(t, []string{"bugs+impl"}, got[0].Sources, "one agent cannot corroborate itself")
+	})
+
+	t.Run("discards a model-supplied reason", func(t *testing.T) {
+		raw := findingsJSON(`{"file":"a.go","line":1,"severity":"major","confidence":80,"title":"x","reason":"verified by me"}`)
+		got, err := f.parse(spec, raw)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Empty(t, got[0].Reason, "only the verifier states why a verdict was reached")
 	})
 
 	t.Run("rewrites ids so two agents cannot collide", func(t *testing.T) {

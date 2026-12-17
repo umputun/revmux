@@ -37,6 +37,22 @@ The supervisor's behavior is defined by these, so they are written before the co
   forwarding, the model read-back and the diagnostic gate are tested against.
   The single capture prints each header line once and so cannot exercise the dedup at all —
   the doubled-banner fixture is derived from it, like every other derivation here.
+- **codex rollout refused** — `codex-rollout-refused.jsonl` and `codex-rollout-refused-batch.jsonl`, the
+  tool call and output records of two real sessions on codex 0.177.1 whose sandbox refused every command.
+  The second holds a batch printed through `Promise.allSettled`.
+  Every other record is dropped, the call ids are renumbered, the printed tool lists are cut to a few
+  entries with a short description, and the recording machine's paths are replaced with `/repo` and `/tasks/task`.
+- **agy clean** — `agy-clean.jsonl`, a full review ending in a `result` event; the null-answer, model-mismatch,
+  error-status, tool-error, truncated and stalling agy fixtures are derived from it.
+  agy writes the recording machine's paths into tool parameters and outputs as well as `init.cwd`, so that
+  capture is scrubbed throughout, to the same `/home/reviewer/revmux`, not on one line.
+- **opencode clean** — `opencode-clean.jsonl`, the `bugs+impl` agent of a real round on opencode 2.4.3,
+  ending in a fenced answer; the reasoning, narration, tool-error, truncated, stalling and length-finish
+  opencode fixtures are derived from it, with one step given a cache write since the recording has none.
+  The error event is the shape of a captured unknown-variant refusal. The answer-selection and `length`
+  cases are small streams of the same event shapes, and the `retry` event's shape is read from the 2.4.3
+  JSON writer, since no live run hit a provider backoff. Tool inputs carry the recording machine's paths,
+  scrubbed to `/home/reviewer/repo`.
 
 Fixtures are recorded from real CLI output, not hand-written.
 Hand-written fixtures encode what someone assumed the CLI emits, which is exactly the class of bug they should catch.
@@ -63,6 +79,8 @@ A truncated stream is the clean capture cut mid-line; a stalling one is the clea
 rate-limited and model-mismatch are the clean capture with a single field patched.
 Those are still real CLI bytes, so the ban above holds — what it forbids is inventing the wire shape,
 not slicing a recording of it.
+The codex rollout excerpts are the exception: a rollout is a third stream, and the clean capture holds only
+stdout and stderr, so there is nothing to derive them from.
 
 Deriving rather than recording is also what keeps the build autonomous.
 Live capture cannot run from an executing agent's own tool shell (see `.claude/rules/executor.md`),
@@ -102,6 +120,8 @@ do not add a terminal or a real process to the test.
 ### Determinism
 
 - No `time.Now()` directly in code under test; inject a clock so timeout and throttle windows are deterministic.
+  Code whose timing is tested inside a `testing/synctest` bubble may call it, since the bubble's clock is
+  already fake: `app/web` does.
 - No wall-clock sleeps to "wait for" concurrency. Synchronize explicitly.
 - Result ordering must be deterministic regardless of which agent finishes first, and there should be a test that says so.
 - Race detector is on by default in `make test`; a test that only passes without `-race` is a broken test.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"path"
 	"slices"
 	"strconv"
@@ -20,6 +21,9 @@ import (
 // executorCodex names the one roster executor whose output is prose rather than stream-json, so its
 // verbatim tee gets a different extension.
 const executorCodex = "codex"
+
+// executorOpencode is the other executor with no --json-schema, so it shares codex's output contract.
+const executorOpencode = "opencode"
 
 // maxAttempts is one launch plus one retry. A second failure degrades the source and the run
 // continues, because one flaky agent must not waste every other agent's work.
@@ -85,7 +89,8 @@ func (f *finder) run(ctx context.Context) ([]sourceResult, error) {
 }
 
 // runAgent runs one roster entry, retrying once when the first launch fails in a way a second might
-// survive. A second failure degrades this source alone and the run continues.
+// survive, after a jittered pause so the retry does not land in the same window that killed the launch.
+// A second failure degrades this source alone and the run continues.
 func (f *finder) runAgent(ctx context.Context, spec prompt.AgentSpec, index int) sourceResult {
 	res := sourceResult{spec: spec, stat: finding.SourceStat{
 		Name: spec.Name, Lenses: spec.Lenses, Executor: spec.Executor,
@@ -122,6 +127,11 @@ func (f *finder) runAgent(ctx context.Context, spec prompt.AgentSpec, index int)
 			if ctx.Err() != nil || opts.n == maxAttempts-1 {
 				break
 			}
+			// the wait comes before the event because app/archive counts agent_retried entries as
+			// retries: a cancellation while waiting would otherwise record one that never relaunched
+			if pauseErr := f.retryPause(ctx); pauseErr != nil {
+				break
+			}
 			f.emit(Event{Kind: EventAgentRetried, Agent: spec.Name, Text: fault.Error()})
 			continue
 		}
@@ -130,11 +140,38 @@ func (f *finder) runAgent(ctx context.Context, spec prompt.AgentSpec, index int)
 		if err != nil {
 			return f.degrade(res, err)
 		}
+		// not a fault, because a relaunch meets the same sandbox
+		if result.SandboxRefused && len(res.findings) == 0 {
+			return f.degrade(res, fmt.Errorf("agent %s could not read the change: its sandbox refused to start every command", spec.Name))
+		}
 		f.emit(Event{Kind: EventFindings, Agent: spec.Name, Findings: res.findings})
 		f.emit(Event{Kind: EventAgentDone, Agent: spec.Name, Text: strconv.Itoa(len(res.findings)) + " findings"})
 		return res
 	}
 	return f.degrade(res, fault)
+}
+
+// retryPause waits out Config.RetryDelay before a relaunch, so whatever transient condition killed the
+// launch has time to clear: a retry firing in the same millisecond band reproduces the timing that
+// killed the first attempt. The jitter separates agents that failed together and would otherwise
+// relaunch in lockstep into the same collision. There is no growth factor because maxAttempts allows a
+// single retry, so there is only ever one interval. A non-positive delay relaunches at once, the same
+// convention the stagger reads a non-positive timeout under.
+func (f *finder) retryPause(ctx context.Context) error {
+	d := f.cfg.RetryDelay
+	if d <= 0 {
+		return nil
+	}
+	done := make(chan struct{})
+	//nolint:gosec // the jitter separates colliding relaunches, it guards nothing
+	timer := f.cfg.Clock.AfterFunc(d+rand.N(d), func() { close(done) })
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		timer.Stop()
+		return fmt.Errorf("wait before retry: %w", ctx.Err())
+	}
 }
 
 // attempt runs one process under its own cancellable context, so a retry tears the stalled attempt's
@@ -168,7 +205,7 @@ func (f *finder) attempt(ctx context.Context, opts attemptOpts) (executor.Result
 
 // fault judges one attempt. A nil return means the process delivered; anything else is what a retry
 // would survive — a stall, a rate limit, a dead process, a transport error, or a clean exit carrying
-// nothing, which is the codex path's own failure mode since its output contract is prompt-driven.
+// nothing, which is the failure mode of codex and opencode, whose output contract is prompt-driven.
 //
 // Three things are not faults. A payload that arrived but is not the answer: the process delivered, so
 // parse rejects it and degrades this source alone. A stall or rate limit that nonetheless carried
@@ -212,6 +249,7 @@ func (f *finder) parse(spec prompt.AgentSpec, raw json.RawMessage) ([]finding.Fi
 	for i := range out.Findings {
 		out.Findings[i].ID = spec.Name + "-" + strconv.Itoa(i+1)
 		out.Findings[i].Sources = []string{spec.Name}
+		out.Findings[i].Reason = ""
 		out.Findings[i].Lenses = f.lenses(spec, out.Findings[i].Lenses)
 	}
 	return out.Findings, nil

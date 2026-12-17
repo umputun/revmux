@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -269,9 +270,10 @@ func TestSynthesizer_prompt_dropRule(t *testing.T) {
 	text, err := stage.Compose(prompt.ComposeOpts{Vars: s.vars(synthSources())})
 	require.NoError(t, err)
 
-	// the drop rule is executed by the model, so the composed prompt is the only thing a Go test can assert
-	assert.Contains(t, text, "route it to the verifier")
-	assert.Contains(t, text, "degraded")
+	// the merge rules are executed by the model, so the composed prompt is the only thing a Go test can assert
+	assert.Contains(t, text, "5. Drop nothing.")
+	assert.Contains(t, text, "routed to the verifier like any other")
+	assert.NotContains(t, text, "confidence below 80", "no single-source finding is dropped for low confidence")
 	assert.Contains(t, text, "min(99, highest confidence + 10 * (distinct sources - 1))")
 	assert.Contains(t, text, "2 sources ran, 2 reported.")
 }
@@ -329,7 +331,7 @@ func TestSynthesizer_attribution(t *testing.T) {
 			`{"merged_ids":["bugs+impl-1"],"file":"a.go","line":10,"severity":"major","confidence":80,"title":"leak","body":"b"}`,
 			`{"merged_ids":["bugs+impl-1","codex-1"],"file":"a.go","line":12,"severity":"minor","confidence":60,"title":"other","body":"b"}`,
 		), inputs)
-		require.Error(t, err, "the schema binds each input to at most one output")
+		require.Error(t, err, "an input claimed by two outputs is a contract violation")
 		assert.Contains(t, err.Error(), `id "bugs+impl-1" into more than one output`)
 	})
 
@@ -424,6 +426,16 @@ func TestSynthesizer_attribution(t *testing.T) {
 		assert.Equal(t, "bugs+impl-2", rep.PreExisting[0].ID, "a report keys on the id across every list it carries")
 	})
 
+	t.Run("a model-supplied reason is discarded", func(t *testing.T) {
+		rep, _, err := s.parse(synthJSON(
+			`{"merged_ids":["codex-1"],"file":"a.go","line":10,"severity":"major","confidence":80,"title":"x","body":"b",`+
+				`"reason":"looks fine"}`,
+		), inputs)
+		require.NoError(t, err)
+		require.Len(t, rep.Findings, 1)
+		assert.Empty(t, rep.Findings[0].Reason, "only the verifier states why a verdict was reached")
+	})
+
 	t.Run("an invented id fails rather than being skipped", func(t *testing.T) {
 		_, _, err := s.parse(synthJSON(
 			`{"merged_ids":["bugs+impl-1","ghost-9"],"file":"a.go","line":10,"severity":"major","confidence":80,"title":"x","body":"b"}`,
@@ -479,6 +491,8 @@ func TestPipeline_Run_synthesis(t *testing.T) {
 		require.Len(t, rep.Stats.Stages, 2)
 		assert.Equal(t, stageSynthesis, rep.Stats.Stages[1].Name)
 		assert.Positive(t, rep.Stats.Stages[1].DurationMS)
+		assert.Equal(t, map[string]int{stageFind: 140, stageSynthesis: 200}, stageTokens(rep))
+		assertStageTokensSum(t, rep)
 
 		var stages []string
 		for _, ev := range <-events {
@@ -489,13 +503,51 @@ func TestPipeline_Run_synthesis(t *testing.T) {
 		assert.Equal(t, []string{stageFind, stageSynthesis}, stages)
 	})
 
+	t.Run("a retried synthesis carries both attempts' tokens", func(t *testing.T) {
+		h := newHarness(t)
+		h.cfg.NoSynthesis = false
+		finders := h.runner(map[string]executor.Result{
+			"bugs": {StructuredOutput: findingsJSON(
+				`{"file":"a.go","line":10,"severity":"major","confidence":80,"title":"leak","lenses":["bugs"]}`), Tokens: 100},
+			"impl": {StructuredOutput: findingsJSON(
+				`{"file":"a.go","line":11,"severity":"minor","confidence":60,"title":"same leak","lenses":["impl"]}`), Tokens: 40},
+		})
+		// only synthesis requests are counted: the find agents share this factory and run first, so a
+		// global counter would take one of them for the first synthesis attempt
+		var attempts atomic.Int32
+		h.cfg.NewRunner = func(spec RunnerSpec) Runner {
+			find := finders(spec)
+			return &mocks.RunnerMock{RunFunc: func(ctx context.Context, req executor.Request, sink executor.EventSink) (executor.Result, error) {
+				if !strings.Contains(req.Prompt, synthesisMarker) {
+					return find.Run(ctx, req, sink)
+				}
+				if attempts.Add(1) == 1 {
+					return executor.Result{Tokens: 100}, errors.New("529 overloaded")
+				}
+				return executor.Result{StructuredOutput: synthJSON(
+					`{"merged_ids":["bugs-1","impl-1"],"file":"a.go","line":10,"severity":"major","confidence":90,"title":"leak","body":"b"}`,
+				), Tokens: 150}, nil
+			}}
+		}
+
+		p := New(h.cfg)
+		drain(p)
+		rep, err := p.Run(context.Background())
+		require.NoError(t, err)
+
+		assert.Equal(t, int32(2), attempts.Load(), "the first attempt failed and was retried")
+		assert.Equal(t, map[string]int{stageFind: 140, stageSynthesis: 250}, stageTokens(rep),
+			"the failed attempt still spent what it spent")
+		assertStageTokensSum(t, rep)
+	})
+
 	t.Run("--no-synthesis passes findings through with their attribution intact", func(t *testing.T) {
 		h := newHarness(t)
 		h.cfg.NewRunner = h.runner(map[string]executor.Result{
 			"bugs": {StructuredOutput: findingsJSON(
-				`{"file":"a.go","line":10,"severity":"major","confidence":80,"title":"leak","lenses":["bugs"]}`)},
+				`{"file":"a.go","line":10,"severity":"major","confidence":80,"title":"leak","lenses":["bugs"]}`), Tokens: 100},
 			"impl": {StructuredOutput: findingsJSON(
-				`{"file":"b.go","line":4,"severity":"minor","confidence":60,"title":"naming","lenses":["impl"]}`)},
+				`{"file":"b.go","line":4,"severity":"minor","confidence":60,"title":"naming","lenses":["impl"]}`), Tokens: 40},
 		})
 
 		p := New(h.cfg)
@@ -508,6 +560,8 @@ func TestPipeline_Run_synthesis(t *testing.T) {
 		assert.Equal(t, []string{"bugs"}, rep.Findings[0].Lenses)
 		assert.Equal(t, []string{"impl"}, rep.Findings[1].Sources)
 		require.Len(t, rep.Stats.Stages, 1, "the skipped stage records no timing")
+		assert.Equal(t, map[string]int{stageFind: 140}, stageTokens(rep), "the skipped stage has no entry")
+		assertStageTokensSum(t, rep)
 
 		for _, ev := range <-events {
 			assert.NotEqual(t, stageSynthesis, ev.Stage, "a skipped stage is not announced")

@@ -4,8 +4,8 @@
 
 **[revmux.com](https://revmux.com)** · [Documentation](https://revmux.com/docs) · [Reference](https://revmux.com/reference) · [Releases](https://github.com/umputun/revmux/releases)
 
-revmux runs a structured multi-agent review. It spawns and supervises `claude --print` and `codex exec`
-subprocesses, then returns findings on stdout as JSON or markdown.
+revmux runs a structured multi-agent review. It spawns and supervises `claude --print`, `codex exec`,
+`agy --print` and `opencode run` subprocesses, then returns findings on stdout as JSON or markdown.
 
 **It is normally launched by a coding agent rather than typed by you.** The [shipped skill](#agent-skills)
 works out what is under review, writes the context to disk, runs revmux and reads the report back. To that
@@ -74,8 +74,8 @@ dpkg -i revmux_<version>_linux_amd64.deb
 rpm -i revmux_<version>_linux_amd64.rpm
 ```
 
-With a Go toolchain, `go install github.com/umputun/revmux/app@latest` builds it from source, installed as
-`app`, so rename it to `revmux`. Or build from a clone:
+With a Go toolchain, `go install github.com/umputun/revmux/app/revmux@latest` builds it from source into
+`GOBIN` (defaults to `$(go env GOPATH)/bin`). Or build from a clone:
 
 ```
 git clone https://github.com/umputun/revmux.git && cd revmux
@@ -87,24 +87,50 @@ make install      # and symlinks it to /usr/local/bin/revmux
 the location with `BINDIR` when `/usr/local/bin` is not writable. `make uninstall` removes the link.
 
 **Then install the skill, which is what asks for a review.** The binary runs one; the skill is how your
-coding agent drives it. In Claude Code:
+coding agent drives it:
 
-```
-/plugin marketplace add umputun/revmux
-/plugin install revmux@revmux
+```sh
+# Claude Code
+claude plugin marketplace add umputun/revmux
+claude plugin install revmux@revmux
+
+# Codex
+codex plugin marketplace add umputun/revmux
+codex plugin add revmux@revmux
+
+# Antigravity CLI (agy), which imports the Claude Code package; rerun to update
+agy plugin install https://github.com/umputun/revmux
 ```
 
-For Codex CLI, copy the tree instead: `cp -r plugins/codex/skills/revmux ~/.codex/skills/revmux`. After
-either, ask for a review in words: revmux this branch, revmux pr 123, re-review after fixes. See
-[Agent skills](#agent-skills) for what it does.
+Install the skill through one marketplace only. If you previously copied or symlinked the Codex skill into
+`~/.codex/skills/revmux`, remove that copy after installing the plugin. Then ask for a review in words:
+revmux this branch, revmux pr 123, re-review after fixes. See [Agent skills](#agent-skills) for what it does.
 
 revmux drives the model CLIs as subprocesses, so whichever ones your profile names must already be installed
 and authenticated: both for `comprehensive`, `focused`, `final`, `grill-me`, `triage` and `expert`, claude
-alone for `claude-only`, codex alone for `codex-only`. `preflight.sh` in the shipped skill answers it for any
-profile and any invocation.
+alone for `claude-only`, codex alone for `codex-only`, and claude, codex and `agy`, the Antigravity CLI, for
+`comprehensive-plus`. No shipped profile names `opencode` (v2), which fronts any provider it is authenticated for —
+deepseek beside claude is one roster entry, `model: opencode/openrouter/deepseek/deepseek-v4-flash:high`, in a
+profile of your own. An agy or opencode agent runs under a 5m idle timeout unless `idle-timeout` is set, since
+agy's thinking step writes nothing and was measured past the 2m default the others keep; opencode gets the
+same value on that reasoning. `preflight.sh` in the shipped
+skill answers it for any profile and any invocation.
 
 `ANTHROPIC_API_KEY` is stripped from the child environment by default so `claude` uses interactive
 subscription auth; pass `--preserve-anthropic-api-key` if you authenticate by key.
+`claude` agents also get `FORCE_PROMPT_CACHING_5M=1`, so they write 5-minute prompt cache rather than the
+1-hour cache a subscription defaults to: an agent re-reads its prefix seconds apart and exits within minutes,
+and a 1-hour write costs 2x base input against 1.25x. The variable also overrides the `promptCacheTtl` and
+`subagentPromptCacheTtl` settings keys, wherever they are set: managed settings, or `--settings` in a
+`claude` wrapper. To opt out, put one of `FORCE_PROMPT_CACHING_5M`,
+`CLAUDE_CODE_PROMPT_CACHE_TTL`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H` or
+`ENABLE_PROMPT_CACHING_1H_BEDROCK` in revmux's own environment; revmux then sets nothing.
+`claude` also runs with `--setting-sources ""`, which skips the user, project and local settings layers:
+your user `settings.json`, and the reviewed checkout's `.claude/settings.json`, whose hooks would otherwise
+run on your machine during the review. An `apiKeyHelper`, permission rules, sandbox settings or `env` set in
+those layers never reach the agents; managed settings still apply. To supply settings, put a `claude`
+wrapper first on PATH that runs the real binary with `--settings <file>` added, using absolute paths for
+the binary, the settings file and any helper it names, all outside the reviewed checkout.
 
 `claude` runs with `--strict-mcp-config`, so a review boots no MCP servers even when the working directory
 sits inside a project that configures them. Pass `--preserve-mcp` if a lens needs one.
@@ -155,11 +181,12 @@ configuration.
    lenses, plus a `codex` peer. Launch is staggered, agent 1 first and the rest released once it produces
    its first output. Each agent returns structured findings.
 2. **synthesize**. One model call. It merges every source's findings, dedupes on `(file, line ±2)`, boosts
-   confidence where distinct sources corroborate, splits out open questions and pre-existing issues, and
-   drops weak singletons.
+   confidence where distinct sources corroborate, and splits out open questions and pre-existing issues.
+   It drops nothing: a single-source, low-confidence finding still reaches verify.
 3. **verify**. Parallel agents grouped by directory. Each verifier sees only its own group, so it cannot
-   anchor on a neighbouring finding. Every finding comes back with a verdict: confirmed, refined, rejected,
-   immaterial or pre-existing.
+   anchor on a neighbouring finding. Every finding comes back with a verdict, and with the verifier's
+   one-line reason when it gave one: confirmed, refined, rejected, immaterial or pre-existing. A rejected
+   finding is kept in its own list, so a wrong rejection stays visible.
 
 **Codex is a peer source, not a second pass.** It runs alongside the lens agents and its findings go through
 the same synthesis and verification. Ordering the two would mean the second reviewer sees the first's
@@ -171,7 +198,9 @@ stamps the attribution itself once the output is parsed; no schema exposes it to
 
 **Degrade, never abort.** A stalled or crashed **finder** is killed, retried once, and on a second failure
 marked degraded while the run continues. The report banner names the missing agent, and synthesis is told the
-real source count. A run where *every* source degraded is a tool error, not a clean empty report.
+real source count. A run where *every* source degraded is a tool error, not a clean empty report. A codex
+finder with no findings degrades without a retry if no command started and its session records the macOS
+sandbox refusal.
 Verification is single-attempt instead: a verifier that fails leaves its group `unverified` rather than being
 relaunched, and never drops the findings it was given.
 
@@ -206,7 +235,7 @@ reports the resolved path as `paths.profile_fallback`, and the bytes are copied 
 
 Every run writes its own artifacts into that round beside the caller's `input/`: `manifest.json` with the
 resolved roster and prompt provenance, the composed prompt each agent received, the findings after every
-stage, an `events.jsonl` of stalls and retries, and the verbatim output of every agent. That is what makes a
+stage, an `events.jsonl` of what resolved, stalls, retries and a cancel, and the verbatim output of every agent. That is what makes a
 review auditable without re-running it. [The archive layout](https://revmux.com/docs#archive) has the detail.
 
 ## Output
@@ -231,10 +260,10 @@ display running.
      "severity": "major", "confidence": 90,
      "title": "…", "body": "…", "fix": "…",
      "sources": ["bugs+impl", "adversarial"], "lenses": ["bugs", "adversarial"],
-     "verdict": "confirmed"}
+     "verdict": "confirmed", "reason": "…"}
   ],
-  "open_questions": [], "pre_existing": [], "immaterial": [],
-  "stats": {"duration_ms": 333000, "tokens": 184920, "stages": []}
+  "open_questions": [], "pre_existing": [], "immaterial": [], "rejected": [],
+  "stats": {"duration_ms": 333000, "tokens": 184920, "stages": [...]}
 }
 ```
 
@@ -246,28 +275,29 @@ independently agreed".
 |---|---|
 | `0` | no findings above `--min-confidence` |
 | `1` | findings above `--min-confidence`, a normal outcome rather than a failure |
-| `2` | tool error: bad config, an unusable round, an unwritable artifact, or every source degraded |
+| `2` | tool error: an unknown word or flag, bad config, an unusable round, an unwritable artifact, every source degraded, or a cancel |
 
 [Every field, verdict and exit condition](https://revmux.com/reference#json) is in the reference.
 
 ## Profiles
 
 A profile is roster front matter plus a body that is the shared preamble and severity bar. Every roster entry
-composes lenses, and one `model:` string selects the binary, the model and the effort together, so claude and
-codex mix inside one review.
+composes lenses, and one `model:` string selects the binary, the model and the effort together, so claude,
+codex, agy and opencode mix inside one review.
 
 | profile | roster |
 |---|---|
 | `comprehensive` | `bugs+impl`, `arch+quality`, `docs+tests` on claude plus an adversarial codex peer |
+| `comprehensive-plus` | `comprehensive` plus a second adversarial peer on agy |
 | `focused` | one `bugs` agent plus the codex peer, for a small or time-boxed change |
 | `final` | `bugs+impl` plus the codex peer, nothing below major reported |
 | `claude-only` | the same four lens splits on claude, for a machine with no codex |
 | `codex-only` | the same splits on codex, and synthesis and verify with them |
 | `grill-me` | two lens splits, each run once on claude and once on codex |
-| `expert` | two agents at the highest effort, each carrying all eight code lenses |
+| `expert` | two agents at xhigh, each carrying all eight code lenses |
 | `triage` | a four-way panel over a filed item rather than a diff |
 
-**The eight are starting points, not the menu.** A profile is a file under `prompts/profiles/`, so dropping
+**The nine are starting points, not the menu.** A profile is a file under `prompts/profiles/`, so dropping
 `.revmux/prompts/profiles/release.md` into a project makes `--profile release` work with no registration step
 anywhere. Its roster can be as wide as you are willing to pay for, each entry carries whatever lenses the job
 needs, and any entry can leave the profile's model for its own. Lenses resolve the same way, so a roster
@@ -281,8 +311,8 @@ model: claude/opus:high
 agents:
   - {name: money,     lenses: [bugs, impl, payments],   color: red}
   - {name: contracts, lenses: [architecture, docs],     color: cyan}
-  - {name: peer,      lenses: [adversarial], model: codex/gpt-5.6-sol:xhigh}
-  - {name: second,    lenses: [bugs],        model: codex/gpt-5.6-sol:high}
+  - {name: peer,      lenses: [adversarial], model: codex/gpt-6.2-sol:xhigh}
+  - {name: second,    lenses: [bugs],        model: codex/gpt-6.2-sol:high}
 stages:
   synthesis: claude/opus:high
   verify:    claude/sonnet:low
@@ -309,7 +339,8 @@ the roster keys, the model grammar and what each of the thirteen lenses looks fo
 
 ## Subcommands
 
-All five print JSON on stdout and exit before any review starts.
+All of them print JSON on stdout and exit before any review starts, except `revmux web`: it prints its address and
+keeps serving.
 
 | command | does |
 |---|---|
@@ -318,6 +349,7 @@ All five print JSON on stdout and exit before any review starts.
 | `revmux init` | copies each prompt file down from the layer that won it, reporting which one that was, and writes the config from the shipped template |
 | `revmux stats` | arithmetic over the archive: per agent, per lens, per stage and per task |
 | `revmux cleanup` | removes one named task and everything under it, the only command that deletes anything |
+| `revmux web` | shows one round as a local web page, live while the review runs and afterwards from the archive |
 
 ## Terminal UI
 
@@ -345,8 +377,9 @@ same task after fixes.
 
 | harness | location | install |
 |---|---|---|
-| Claude Code | `.claude-plugin/skills/revmux/` | `/plugin marketplace add umputun/revmux` then `/plugin install revmux@revmux` |
-| Codex CLI | `plugins/codex/skills/revmux/` | `cp -r plugins/codex/skills/revmux ~/.codex/skills/revmux` |
+| Claude Code | `.claude-plugin/skills/revmux/` | `claude plugin marketplace add umputun/revmux` then `claude plugin install revmux@revmux` |
+| Codex CLI | `plugins/codex/skills/revmux/` | `codex plugin marketplace add umputun/revmux` then `codex plugin add revmux@revmux` |
+| Antigravity CLI | `.claude-plugin/skills/revmux/`, imported | `agy plugin install https://github.com/umputun/revmux` |
 
 Both carry the same reference material and the same scripts: `preflight.sh` checks the binaries an invocation
 needs, `task-state.sh` reports what a task holds, `launch-revmux.sh` runs revmux with its TUI in a terminal

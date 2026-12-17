@@ -1,7 +1,7 @@
 # revmux — project notes
 
-revmux runs a structured multi-agent code review by spawning and supervising `claude --print` and
-`codex exec` subprocesses, then returns findings.
+revmux runs a structured multi-agent code review by spawning and supervising `claude --print`, `codex exec`,
+`agy --print` and `opencode run` subprocesses, then returns findings.
 It exists because agent fan-out driven from inside an AI coding session is unobservable and unrecoverable:
 agents go silent for minutes, sometimes never return, and the caller has no timeout, no kill, no retry and no progress.
 
@@ -31,36 +31,65 @@ If a note would be equally true of any Go project, it does not belong here.
 
 - Build: `make build` (output: `.bin/revmux`)
 - Install: `make install` (symlinks `.bin/revmux` into `$BINDIR`, default `/usr/local/bin`; `make uninstall` removes it)
-- Test: `make test` (race detector + coverage, excludes mocks)
+- Test: `make test` (race detector + coverage, excludes mocks), which runs `make test-scripts` first.
+  That target is the bash tests under `.github/scripts/test-*.sh`. The `test-task-state.sh` and
+  `test-preflight.sh` ones run the shipped skill scripts against a fake `revmux` on a `PATH` cut down to
+  `/usr/bin:/bin`, so on macOS the scripts run under the system bash 3.2.
+  `test-validate-codex-marketplace.sh` tests the marketplace validator on a copy of the plugin trees.
+  CI runs it in the `lint-scripts` job on ubuntu, which is bash 5.
 - Lint: `make lint`, which is `lint-go` plus `lint-scripts`.
   **`golangci-lint` alone is not the whole gate** — it is Go-only, and the shipped shell scripts have
   their own CI job that pipes `shellcheck` through `xargs`, so any output at all fails it, info-level
   findings included. `lint-scripts` copies that command verbatim; run `make lint`, never the
   `golangci-lint` line by itself, or a green local run still reddens master.
+  That job also runs `.github/scripts/check-sentinel-helpers.sh` over the nine sentinel backends
+  inside `launch-revmux.sh`, which must each claim a round through `new_sentinel` and build their
+  inner command through `write_rc_cmd`/`write_fifo_rc_cmd`.
+  Only the four that change directory inside the generated shell pass it as the helper's second
+  argument — kitty, iTerm2, emacs vterm and cmux; the other five hand it to the backend through
+  `--cwd` or an initial-working-directory setting.
+  It checks two drift shapes because one check cannot see both: it counts the three and fails when the
+  totals disagree, which catches a backend that stopped calling the helper, and it matches
+  `cd … && <helper>` directly, which the counts cannot catch at all — that shape still calls the
+  helper, so the totals stay equal while the `&&` binds to the pid write alone.
+  Totals agreeing does not pair them per backend, and nothing there says whether the generated command
+  runs.
+  Either shape is valid shell and is copied into both trees, so neither `shellcheck` nor
+  `make check-plugins` can see it — which is how the iTerm2 path once waited out its whole grace
+  period for a pid nothing wrote, and threw away a finished review's report.
+  `agentdeck-window.sh` is a tenth sentinel backend and is deliberately excluded: it is sourced rather
+  than inlined, it cannot install the EXIT trap `new_sentinel` installs, and it never calls
+  `await_sentinel` at all, so the published pid is not load-bearing there.
+  CI runs the golangci-lint version pinned in `.github/workflows/ci.yml`, and a different local version can
+  pass code that CI refuses.
+  When CI reports a rule that `make lint` does not, reproduce it with the pinned version.
 - Format: `make fmt`
 - Generate mocks: `go generate ./...`
 - Vendor after adding deps: `go mod vendor`
 
 ## Project structure
 
-`app/` is the composition root (`package main`), split by concern.
+`app/` holds all Go source, and `app/revmux/` is the composition root (`package main`), split by concern.
+The main package sits one level down so `go install github.com/umputun/revmux/app/revmux@latest`
+produces a binary named `revmux`, since Go names it after the last path element.
 
-- `app/main.go` — entrypoint + `run()`
-- `app/config.go` — go-flags options, INI parsing, precedence, the config template and `--dump-defaults`
-- `app/defaults/config` — the embedded, fully commented-out INI template `revmux init` materializes;
+- `app/revmux/main.go` — entrypoint + `run()`
+- `app/revmux/config.go` — go-flags options, INI parsing, precedence, the config template and `--dump-defaults`
+- `app/revmux/defaults/config` — the embedded, fully commented-out INI template `revmux init` materializes;
   it lives here rather than under `app/prompt/defaults/` because it is settings, not prompt content
-- `app/introspect.go` — the `revmux config` subcommand and the catalog it prints
-- `app/newcmd.go` — the `revmux new` subcommand, which scaffolds a round and prints the paths it created
-- `app/initcmd.go` — the `revmux init` subcommand, and the `--init` flag routed into it, which materialize
+- `app/revmux/introspect.go` — the `revmux config` subcommand and the catalog it prints
+- `app/revmux/newcmd.go` — the `revmux new` subcommand, which scaffolds a round and prints the paths it created
+- `app/revmux/initcmd.go` — the `revmux init` subcommand, and the `--init` flag routed into it, which materialize
   `./.revmux/` and print what is in it
-- `app/statscmd.go` — the `revmux stats` subcommand, which prints the corpus `app/archive` aggregates
-- `app/cleanupcmd.go` — the `revmux cleanup` subcommand, the one thing in revmux that removes anything
-- `app/treewriter.go` — the one materializer `revmux init` and `--dump-defaults` both write prompt files
+- `app/revmux/statscmd.go` — the `revmux stats` subcommand, which prints the corpus `app/archive` aggregates
+- `app/revmux/cleanupcmd.go` — the `revmux cleanup` subcommand, the one thing in revmux that removes anything
+- `app/revmux/webcmd.go` — the `revmux web` subcommand, which prints the address of one round's page and serves it
+- `app/revmux/treewriter.go` — the one materializer `revmux init` and `--dump-defaults` both write prompt files
   through, contained by an `os.Root` on its destination
-- `app/artifacts.go` — the artifacts `package main` owns: `manifest.json`, `report.md`, `findings.json`
-- `app/progress.go` — the non-TTY event subscriber (timestamped lines to stderr), plus the run's closing
+- `app/revmux/artifacts.go` — the artifacts `package main` owns: `manifest.json`, `report.md`, `findings.json`
+- `app/revmux/progress.go` — the non-TTY event subscriber (timestamped lines to stderr), plus the run's closing
   summary, which the pipeline emits no event for
-- `app/executor/` — supervised subprocess execution for claude and codex
+- `app/executor/` — supervised subprocess execution for claude, codex, agy and opencode
 - `app/prompt/` — front matter and roster parsing, lens composition, `{{VAR}}` substitution, `go:embed` defaults
 - `app/pipeline/` — the three stages, fan-out, stagger, degrade policy, typed event channel
 - `app/finding/` — `Finding` and `Report` types, the per-stage JSON schemas, markdown and JSON rendering
@@ -70,24 +99,28 @@ If a note would be equally true of any Go project, it does not belong here.
   empty-block cases have one implementation rather than two that drift
 - `app/archive/` — one round's artifacts, written into `<task>/<round>/` beside the caller's `input/`,
   and — in `stats.go` and `collect.go` — the corpus read back out of them, aggregated across every round
-  of every task under the tasks root
+  of every task under the tasks root, and — in `reader.go` — one round read while a review writes it
 - `app/ui/` — bubbletea TUI, single `Model` with state grouped into sub-structs, files split by concern
+- `app/web/` — the page `revmux web` serves: one round folded from its files, with the templates, the styles and
+  the vendored htmx embedded
 - `app/*/mocks/` — moq-generated, never edited by hand
 
 `.claude-plugin/` and `plugins/codex/` ship the **caller** as a skill, one tree per harness.
-They contain no Go and are not built; they are documentation plus four shell scripts.
+`.claude-plugin/marketplace.json` publishes the Claude Code package; `.agents/plugins/marketplace.json`
+publishes the Codex package from `plugins/codex/`, whose `.codex-plugin/plugin.json` declares its skill tree.
+They contain no Go and are not built; they are documentation plus four shell scripts and `analyze-corpus.py`.
 The two trees carry duplicate copies of `references/` and `scripts/` on purpose — a plugin has to be
 self-contained once installed, so a shared directory is not available to them.
 **A change to one must be made to the other**, and every intended divergence is in `SKILL.md` and is a
-capability one harness has and the other does not: script-path resolution, the harness's own way of
-asking a question, and whether round preparation is delegated.
-Both hand the git measuring, the task match and the context writing to one subagent, so a dozen tool
-calls the user has no use for stay out of the session that reports the review — Claude Code through the
-Agent tool, codex through its own built-in `spawn_agent` subagents, which are on by default in 0.146.0 and
-work under `codex exec`.
-The codex text names no tool: which backend is live there is chosen by model metadata rather than by the
-`multi_agent_v2` feature flag, so it authorizes the workflow in words — "spawn one subagent", "wait", "use
-only its final summary" — and a hardcoded `collaboration.spawn_agent` would be wrong for half the models.
+capability one harness has and the other does not: script-path resolution, how a question is asked, how
+the subagent is spawned, and how the launch and the progress feed are waited on.
+Both measure the scope and its shortstat themselves and hand the diff reading, the task match and the
+context writing to one subagent, so a dozen tool calls the user has no use for stay out of the session
+that reports the review — Claude Code through the Agent tool, codex through its collaboration tool.
+The codex text names the tools it asks and waits with (`request_user_input`, `write_stdin`) and says to use
+the collaboration tool without overriding its model or effort. It hardcodes no spawn function: which
+backend is live there is chosen by model metadata rather than by the `multi_agent_v2` feature flag, so a
+hardcoded `collaboration.spawn_agent` would be wrong for half the models.
 Anything **not** rooted in such a capability is drift rather than divergence, and the review procedure —
 what gates, which profile a re-review picks, how a finding is presented — is the same text in both.
 
@@ -104,7 +137,8 @@ Agents run diff commands themselves; revmux only substitutes a path.
 `./.revmux/profile.md` is the one piece of **caller review context** it opens, and only to copy its bytes
 into the round so the archive holds them; it parses nothing and reads nothing out of them.
 That is a rule about review context, not about file access — revmux also reads its config files, its whole
-prompt tree, its own prior `findings.json`, and, under the TUI, the bounded input snapshot below.
+prompt tree, its own prior `findings.json`, and, under the TUI and in `revmux web`, the bounded input
+snapshot below.
 If a change would make revmux read a repo, the change belongs in the caller.
 See `.claude/rules/pipeline.md`.
 
@@ -209,15 +243,16 @@ the final report, so a round directory holds:
 <tasks-root>/<id>/<run>/
 ├── input/            the caller's own scope, goal, profile and context for this round
 ├── manifest.json     resolved roster, per-lens prompt provenance + content hash,
-│                     requested vs. actual model per agent, timings
+│                     requested vs. actual model and tokens per agent, tokens per stage,
+│                     timings
 ├── prompts/          the prompt material this run used, composed and referenced alike,
 │   ├── agents/       post-substitution — exactly the bytes the model saw
 │   ├── stages/       split so a roster agent named `verify` cannot overwrite a stage prompt
 │   └── input-profile.md  the project profile's bytes, when the round inherited one
 ├── stages/           findings after find, after synthesis, after verify
-├── events.jsonl      revmux's own decisions: stalls, retries, degrades, stage changes
+├── events.jsonl      revmux's own decisions: what resolved, stalls, retries, degrades, stage changes, a cancel
 ├── agents/           verbatim tees, own subdir for the same reason
-│                     <agent>.jsonl claude stream-json, <agent>.log codex prose,
+│                     <agent>.jsonl claude, agy or opencode JSON, <agent>.log codex prose,
 │                     <agent>.retry.jsonl the second attempt when one is retried
 └── report.md, findings.json
 ```
@@ -282,8 +317,9 @@ there is nobody to return an error to.
 **Context variables expand to paths, never to content.**
 `{{SCOPE}}` is the absolute path of `scope.md`, not the text inside it; the agent reads the file itself.
 Prompt composition stats the caller's context files and never opens one, so no prompt can be bloated by a
-large scope and the never-embed rule needs no per-variable judgment call. The TUI separately opens a
-bounded startup snapshot for display; headless mode does not.
+large scope and the never-embed rule needs no per-variable judgment call. For display only, the TUI opens a
+bounded snapshot of them at startup, and `revmux web` takes its own each time its round changes state.
+A headless review opens none.
 It does read its own prior `findings.json` files to build the history inventory — that is revmux reading
 what revmux wrote, and the inventory carries counts, never findings text.
 See `.claude/rules/prompts.md`.
@@ -312,15 +348,16 @@ Every roster entry composes lenses; its `model:` only selects which binary runs 
 binary at what effort.
 There is no codex-specific prompt file — the shipped `adversarial` entry composes
 `lenses/adversarial.md`, and only its `model:` says codex runs it.
-An agent is named for its lens, never for its binary: the exception is a profile whose agents carry
-identical lens sets, where the runner is the only thing distinguishing them — `grill-me` and `expert`.
-Lens text stays executor-agnostic; the output-contract difference (claude has `--json-schema`, codex does not)
+An agent is named for its lens, never for its binary: the exception is agents within one profile that
+carry identical lens sets, where the runner is the only thing distinguishing them — every agent of
+`grill-me` and `expert`, and the two adversarial peers of `comprehensive-plus`.
+Lens text stays executor-agnostic; the output-contract difference (claude and agy have `--json-schema`, codex and opencode do not)
 is injected by the executor, never authored into a lens file.
 A roster entry also carries an optional `color` — an ANSI-16 name or `#RRGGBB` — resolved in `app/prompt`
 and handed to both renderers, so the TUI and `--no-tui` never color the same agent differently.
 
 **One `model:` string is the whole runner selection, and a profile's covers the whole review.**
-`<binary>[/<model>][:<effort>]` — `claude`, `claude/opus:high`, `codex/gpt-5.6-sol`. There is no `executor:`
+`<binary>[/<model>][:<effort>]` — `claude`, `claude/opus:high`, `codex/gpt-6.2-sol`. There is no `executor:`
 key and no `effort:` key in any prompt file.
 The three are one field because they are not independent: a model belongs to a binary, so separate keys let
 a file state a pairing that cannot run, and every layer that inherited one without the other recreated it —
@@ -349,18 +386,18 @@ The fix-and-re-review loop lives in the caller, which re-runs revmux against the
 
 **Findings go to stdout as JSON, everything else to tty/stderr.**
 revmux is driven by a caller model that parses what comes back, so the machine shape is the default and
-`--markdown` opts into the rendered one. The two human-facing renderings are the TUI, on screen while
+`--markdown` opts into the rendered one. The two human-facing renderings a review makes are the TUI, on screen while
 the run happens, and `report.md` in the archive, on disk afterwards — markdown on stdout served neither
 and had to be parsed back out by everything that did read it.
 The TUI renders to the tty, progress lines go to stderr, and only the report is written to stdout.
 That is what makes `revmux > findings.json` work with the TUI running at the same time.
 Never print a status message, warning or banner to stdout.
 Gate the TUI on the tty being openable — never on stdout being a TTY, which is false whenever the report is redirected.
-The only exceptions are the five subcommands — `revmux config`, `revmux new`, `revmux init`,
-`revmux stats` and `revmux cleanup` — plus `--init`, which is the flag spelling of one of them, and
-`--version`.
-All of them print on stdout and exit before any pipeline, archive or TUI exists, so there is no report for
-any of them to collide with.
+The only exceptions are the six subcommands — `revmux config`, `revmux new`, `revmux init`,
+`revmux stats`, `revmux cleanup` and `revmux web` — plus `--init`, which is the flag spelling of one of them,
+and `--version`.
+None of them runs a pipeline, so there is no report for any of them to collide with.
+All but `web` print and exit; `web` prints its address and then serves.
 Each writes it from `runOpts` through the injected writer rather than from its own `Execute`, which go-flags
 calls during parsing while stdout is still the real `os.Stdout` and nothing can capture it.
 
@@ -436,12 +473,12 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
 - A new CLI flag needs: the `options` struct tag and the flag table in `site/reference.html`.
   A runtime knob needs the knob table in `site/docs.html` as well, which is the same set with the reasons
   attached, and the README only where the README already states the thing being changed.
-  An INI-backed one also needs a commented-out entry in `app/defaults/config`, the template `revmux init` writes —
+  An INI-backed one also needs a commented-out entry in `app/revmux/defaults/config`, the template `revmux init` writes —
   not `--dump-defaults`, which extracts the prompt tree and knows nothing about settings —
   plus the runtime-knob list in `.claude/rules/config.md`, which names the set literally and goes stale silently.
   It is reported by `revmux config` automatically: `knobs` is built by reflection over the `options` struct.
   A flag whose `choice:` vocabulary another package matches on spells that word twice, since a struct tag
-  cannot name a constant: `--verify-group-by`'s `source` is `choice:"source"` in `app/config.go` and
+  cannot name a constant: `--verify-group-by`'s `source` is `choice:"source"` in `app/revmux/config.go` and
   `groupBySource` in `app/pipeline/verify.go`. Renaming one side compiles and passes, and leaves the mode
   reachable by a flag value that silently behaves as the default.
 - A new roster key needs: the `agentYAML` field it parses into, the `AgentSpec` field it resolves to,
@@ -451,16 +488,16 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   One that changes what a stage resolves to needs `revmux config` as a fifth site: `profileInfo.Stages`
   reports the resolution rather than the override, so a key it does not carry is invisible to the caller
   choosing the profile.
-- A change to the `model:` grammar is `app/prompt/runner.go` plus every authored file that uses it: eight
+- A change to the `model:` grammar is `app/prompt/runner.go` plus every authored file that uses it: nine
   shipped profiles, both stage files, the model-string sections of `site/docs.html` and
   `site/reference.html`, `.claude/rules/prompts.md`, and the
   fixtures in `app/prompt` and `app/pipeline` tests. The parsed form reaches `AgentSpec`, `Stage` and
   `RunnerSpec` as three separate fields, so nothing downstream of the parser changes — which is what keeps
   `revmux config`, `manifest.json` and `finding.SourceStat` out of that list.
-- A new pipeline `EventKind` needs a case in `app/progress.go` **and** in the TUI — in `agentState.track`
+- A new pipeline `EventKind` needs a case in `app/revmux/progress.go`, in `app/web/run.go` **and** in the TUI — in `agentState.track`
   for an agent-scoped kind, or in `Model.apply` for one that is not, since `apply` dispatches everything
   else to `track` and both switches end in a `default` that renders nothing.
-  **Renaming one needs `app/archive` as a third site.** `collect.go` reads `events.jsonl` back through a
+  **Renaming one needs `app/archive` as another site.** `collect.go` reads `events.jsonl` back through a
   local partial struct that spells `"agent_retried"` itself, rather than importing the orchestrator into
   the artifact package, so a rename that misses it compiles, passes and silently reports every agent's
   retry count as zero — which reads as supervision never having to intervene.
@@ -470,12 +507,12 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   archive's two arrays calling the same stage different things.
   `manifest.json`'s `finished_at` is a third instance of it: `app/archive/size.go` decodes the marker
   through its own partial struct to date a task, rather than importing `package main`'s manifest type,
-  so renaming that field in `app/artifacts.go` compiles and passes and leaves every task reporting no
+  so renaming that field in `app/revmux/artifacts.go` compiles and passes and leaves every task reporting no
   `last_run` — which reads as a corpus of reviews that never completed.
 - A new subcommand needs: the `options` field with its `command:` tag, the `show*` selection field, the
-  back-pointer in `parseArgs`, and the case in `run()`. Then seven places enumerate the set literally and go
+  back-pointer in `parseArgs`, and the case in `runOpts.command`. Then seven places enumerate the set literally and go
   stale silently — the stdout carve-out above, the same list in `.claude/rules/config.md`, the
-  "all five print JSON" sentence plus the table in README, the subcommand table in `site/reference.html`,
+  sentence over the subcommand table in README plus the table itself, the subcommand table in `site/reference.html`,
   the per-command sections and their sidebar entries in `site/docs.html`, the project-structure list in this
   file, and the subcommand sections in **both** skill trees.
 - A new lens file needs an entry in at least one shipped profile, or nothing will ever run it.
@@ -497,9 +534,8 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   tables on the site — `site/index.html`, `site/docs.html`, and `site/reference.html`, whose table carries
   the binaries as a column of its own — plus the prompt-tree diagram in `site/docs.html` and the
   layout block in `.claude/rules/prompts.md`.
-  Then four sites in **each** skill tree, two per file: `SKILL.md`'s profile table and its "the user
-  says" mapping, and `references/invocation.md`'s profile table and the executor count in its
-  `Environment` bullet.
+  Then three sites in **each** skill tree, all in `references/invocation.md`: the profile table, the "the
+  user says" mapping, and the executor count in its `Environment` bullet.
   That last one is the one this list exists for. It is a *count* rather than a row, so nothing about
   adding a profile draws attention to it, and `SKILL.md` points an executing agent at
   `references/invocation.md` as the authority on profiles — so a stale count there has the skill
@@ -523,33 +559,33 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   that list to make a failing run pass is the mechanism the derived-from-`ProfileNames()` design exists to
   prevent, and the three that are there each name the review shape their bar is written for.
 - **The severity bar is duplicated in every profile body** and nothing composes it from one place:
-  `comprehensive`, `codex-only`, `claude-only`, `focused` and `grill-me` carry a byte-identical
+  `comprehensive`, `comprehensive-plus`, `codex-only`, `claude-only`, `focused` and `grill-me` carry a byte-identical
   `## Severity bar` section, `final` carries a two-severity variant of the same text, `triage` carries
   a bar that is not a variant of it at all — its severities rate how much a point bears on the decision,
   because it reads a filed item and there is no runtime for anything to go wrong at — and `expert` carries
   a third shape, rating what goes wrong if the thing is built and run as written, because what it reviews
   may be a plan rather than a change.
-  A change to what a severity means is eight edits, and the five identical copies must stay identical —
+  A change to what a severity means is nine edits, and the six identical copies must stay identical —
   two profiles disagreeing about what `major` is means the same defect gates one review shape and not
   another, which reads as the model being inconsistent rather than the prompts being out of step.
-  A code-review wording change stops at the five: propagating it into `triage` or `expert` is what the
+  A code-review wording change stops at the six: propagating it into `triage` or `expert` is what the
   separate bars exist to prevent.
   `.claude/rules/prompts.md` calls the body "the shared preamble and severity bar"; shared across the
   agents of one run, not across profiles.
-  **`## What not to report` is the second such block**, byte-identical in six of the eight, and it is the
+  **`## What not to report` is the second such block**, byte-identical in seven of the nine, and it is the
   one a finder consults before writing anything down — so a rule added to one profile and not the others
   makes the same finding reportable under one review shape and suppressed under another.
   `triage` and `expert` are the exceptions and carry their own, since the shipped copy is written about
   diffs and defers to the linters and tests a review runs after: a panel reading an issue is doing
   neither, and `expert` may be reading a plan where nothing ran and no line was touched.
   `TestDefaults_WhatNotToReportContract` exempts both by name and asserts their blocks separately, exactly
-  as the severity contract does — the equality check over the other six is not weakened to accommodate
+  as the severity contract does — the equality check over the other seven is not weakened to accommodate
   either.
   **`grill-me`'s `## Stance` section is the third**, and it duplicates a *lens* rather than another
   profile: roughly half of `lenses/adversarial.md` is copied into it verbatim, including the "Work the
   seams" bullets and the two paragraphs on titling the mechanism.
   The copy exists because that profile puts the adversarial stance on all four agents, where it is
-  preamble rather than a lens — but the six profiles that name `adversarial` compose that file itself, so an
+  preamble rather than a lens — but the seven profiles that name `adversarial` compose that file itself, so an
   edit there leaves `grill-me` stale and the two shapes then instruct agents differently about severity
   inflation in the profile whose whole premise is pushing against that bar.
   What is deliberately **not** copied stays not copied: `adversarial.md` tells its agent not to repeat
@@ -572,9 +608,10 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   Describing `task.md` itself: `site/docs.html` (its `task.md` section **and** the `paths.tasks` sample
   payload in the `revmux config` section), the `task.md` key table in `site/reference.html`,
   `.claude/rules/prompts.md`, `references/task-dir.md` — in its
-  `task.md` example and its "Each entry carries" line — and the `SKILL.md` step that writes it.
-  Describing what a `paths.tasks` entry carries: `references/invocation.md`, and `SKILL.md`'s own
-  "Entries carry" line, which is a second place inside a file the write step already put on the list.
+  `task.md` example and its "Each entry carries" line — and the brief in `references/round.md`, whose
+  `task_file` bullet writes it.
+  Describing what a `paths.tasks` entry carries: `references/invocation.md`, and the brief's step 2, which
+  is a second place inside a file the write step already put on the list.
   Then `scripts/task-state.sh`, in both its usage header and the hardcoded
   `for key in description url branch base meta_error rounds_error` loop.
   The last four are in **both** skill trees.
@@ -585,9 +622,18 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   A **new** reference file additionally needs the `references/` line in `plugins/codex/README.md`, which
   enumerates them by name and goes stale silently — the `SKILL.md` pointer to it is what an agent
   follows, so nothing fails when that listing drops one.
+  **`SKILL.md` is the entry file and stays short.** `validate-codex-marketplace.py` refuses a body over
+  23500 bytes in either tree, inclusive, which leaves 500 bytes below the 24000 agy loads.
+  Claude Code's re-attachment after a compaction is a separate limit, 5000 tokens, and nothing checks it
+  but a live run.
+  Text an agent needs at one step goes in a reference `SKILL.md` links at the point of use.
+  A new or edited reference over 100 lines carries a contents list near its top.
   A **new script** needs the same listing, the script sentence in README's skill section, the script list in
   `site/docs.html`, and a line under
   `plugins/codex/README.md`'s requirements when it needs anything the other scripts do not.
+  `ENTRY_FILES` in `.github/scripts/validate-codex-marketplace.py` is deliberately **not** one of these
+  sites: it pins only the codex payload's entry files, since `diff -r` already covers `references/` and
+  `scripts/`, and the manifest and `SKILL.md` fail their own reads and size checks above it.
   **A script exists so the knowledge in it is not re-derived per session.** `analyze-corpus.py` is the
   case that made the rule: the readings it encodes were each got wrong by hand first, and ad-hoc `jq`
   over the archive reproduces those mistakes. Anything the skill would otherwise work out from the
@@ -596,12 +642,17 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   It states revmux's flags, profiles, JSON field names, exit codes and archive layout as fact, and an
   agent executes what it says without checking. A skill describing a flag that no longer behaves that way
   is worse than one that omits it: the caller acts on it confidently and has to recover afterwards.
-  Treat `.claude-plugin/skills/` and `plugins/codex/` as consumers of `app/config.go`, `app/finding/`
+  Treat `.claude-plugin/skills/` and `plugins/codex/` as consumers of `app/revmux/config.go`, `app/finding/`
   and `app/archive/` the way `README.md` and `site/` are.
+- **The plugin version is maintainer work, never a contributor's.**
+  It is stated three times — `version:` in `.claude-plugin/plugin.json`, in the `plugins` entry of
+  `.claude-plugin/marketplace.json`, and in `plugins/codex/.codex-plugin/plugin.json` — and all three must
+  match, which `make check-plugins` asserts.
+  Bump it after merging a contributor's PR rather than asking him to.
 - **How revmux is installed is stated in twelve places across eleven files**, and every one of them leads
   with Homebrew, since that is the path a reader should take.
   The README's install section; `site/index.html` twice, in the hero copy line and in the install section;
-  `site/docs.html`'s install section; `site/llms.txt`; `SKILL.md`'s absent-revmux block, `preflight.sh`'s
+  `site/docs.html`'s install section; `site/llms.txt`; `references/invocation.md`'s "Installing revmux" block, `preflight.sh`'s
   missing-binary hint and `launch-revmux.sh`'s, each in **both** skill trees; and the requirements list in
   `plugins/codex/README.md`.
   The two scripts print theirs at the moment a user is blocked, so a stale command there is read as the
@@ -661,9 +712,10 @@ Every animation is disabled under `prefers-reduced-motion`.
 
 Detailed per-subsystem engineering notes live in `.claude/rules/*.md`, each scoped with `paths:` frontmatter.
 
-- `.claude/rules/executor.md` — subprocess supervision, verified `claude` and `codex` CLI behavior, stream decoding
+- `.claude/rules/executor.md` — subprocess supervision, verified `claude`, `codex`, `agy` and `opencode` CLI behavior, stream decoding
 - `.claude/rules/pipeline.md` — the three-stage contract, degrade policy, stagger, event channel
 - `.claude/rules/prompts.md` — front matter, roster resolution, lens composition, config precedence
 - `.claude/rules/tui.md` — bubbletea conventions and the lipgloss/ANSI traps
+- `.claude/rules/web.md` — the `revmux web` page: its one feed, the round's states, what protects it, the approved look
 - `.claude/rules/config.md` — go-flags plus INI, flag description style, context resolution
 - `.claude/rules/testing.md` — fixtures, mocks, and why no test may spawn a real model

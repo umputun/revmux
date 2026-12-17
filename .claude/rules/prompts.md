@@ -12,7 +12,8 @@ and get the same review, and change a timeout without touching a prompt.
 ### Layout
 
 ```
-prompts/profiles/comprehensive.md   focused.md   final.md   claude-only.md   codex-only.md   grill-me.md
+prompts/profiles/comprehensive.md   comprehensive-plus.md   focused.md   final.md   claude-only.md   codex-only.md
+prompts/profiles/grill-me.md
 prompts/profiles/expert.md
 prompts/profiles/triage.md
 prompts/synthesis.md   prompts/verify.md
@@ -44,7 +45,7 @@ agents:
   - {name: bugs+impl,    lenses: [bugs, impl],            color: cyan}
   - {name: arch+quality, lenses: [architecture, quality], color: magenta}
   - {name: docs+tests,   lenses: [docs, tests, comments], color: green}
-  - {name: adversarial, lenses: [adversarial], model: codex/gpt-5.6-sol:high, color: yellow}
+  - {name: adversarial, lenses: [adversarial], model: codex/gpt-6.2-sol:high, color: yellow}
 ---
 ```
 
@@ -58,7 +59,7 @@ There is no `executor:` key and no `effort:` key in any prompt file.
 ```
 claude                   the binary's own default model and effort
 claude/opus:high         fully specified
-codex/gpt-5.6-sol        effort falls back to the profile's, then the binary's
+codex/gpt-6.2-sol          effort falls back to the profile's, then the binary's
 codex:high               the binary's default model at high effort
 ```
 
@@ -80,6 +81,9 @@ belongs to neither model.
 Parsing splits on the **first** `/`, so a model whose own name carries one survives, and on the **last**
 `:`, whose suffix must be a real effort rather than being folded into the model name — `:hgih` is a load
 error, not a typo that silently becomes part of a model nobody checks.
+opencode is the one exception: its own model ids carry colons (`ollama/qwen3:8b`, OpenRouter's `:free`),
+so under `opencode/` a suffix that is no effort word stays part of the model, and a typo there fails at
+launch rather than at load.
 
 ### Agent color
 
@@ -87,15 +91,15 @@ error, not a typo that silently becomes part of a model nobody checks.
 It lives here because the roster is the only place agent names exist, and it does not change the review —
 copying the prompt tree to another machine still produces the same findings.
 
-Two accepted forms, both normalized at load to a string a renderer hands straight to lipgloss —
+Two accepted forms, both normalized at load to the string `Paint` and `SGR` build an escape sequence from:
 an ANSI index `"0"`-`"15"` or the original `#RRGGBB`. `app/prompt` never imports lipgloss:
 
 - a **name** from the ANSI-16 set — `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`
-  and a `bright-` variant of each. lipgloss has no name lookup, so revmux maps names to indices `0`-`15`
-  itself, and that mapping is the point: an ANSI index is drawn from the user's own terminal theme, so
-  `red` is the red he already reads everywhere else
-- a `#RRGGBB` hex string, for a specific shade. lipgloss downsamples it on terminals that cannot show it,
-  and it ignores the terminal theme by definition — that is the trade the author is making by writing one
+  and a `bright-` variant of each. revmux maps names to indices `0`-`15` itself, and that mapping is the
+  point: an ANSI index is drawn from the user's own terminal theme, so `red` is the red he already reads
+  everywhere else
+- a `#RRGGBB` hex string, for a specific shade. `Paint` and `SGR` emit it as a 24-bit color without
+  downsampling, even on a terminal that cannot show one, and it ignores the terminal theme by definition — that is the trade the author is making by writing one
 
 A raw numeric index is deliberately not accepted: `color: 12` says nothing to the person editing the file,
 and the name it corresponds to always exists. Anything outside the two forms is a load-time error like
@@ -203,7 +207,7 @@ See `.claude/rules/pipeline.md`.
 
 ### Executor and lens are orthogonal
 
-A `model:` names `claude` or `codex` and nothing else.
+A `model:` names `claude`, `codex`, `agy` or `opencode` and nothing else.
 Anything else is a **load-time** error with a clear message, never a runtime surprise.
 
 There is no codex-specific prompt file and no per-entry prompt-path override.
@@ -212,12 +216,12 @@ Consequences worth preserving: the adversarial lens can run on claude by changin
 and the `bugs` lens can run on codex.
 
 Lens text must stay executor-agnostic.
-The output-contract difference — claude has `--json-schema`, codex does not — is injected by the executor.
+The output-contract difference — claude and agy have `--json-schema`, codex and opencode do not — is injected by the executor.
 Never write "return JSON shaped like…" into a lens file.
 
 **The contract is appended after the stage has already archived the prompt, so the stage appends it to what
 it stores too**, through the exported `executor.CodexOutputContract`.
-The text stays in the executor — that is what the rule above is about — but an archived codex prompt missing
+The text stays in the executor — that is what the rule above is about — but an archived codex or opencode prompt missing
 the one instruction that asks for JSON at all is not the bytes the model saw, and describes a run that did
 not happen.
 
@@ -240,8 +244,10 @@ the round carries a non-empty one — otherwise it names the round's own copy of
 `.claude/rules/config.md` owns that resolution.
 `{{CONTEXT}}` becomes the path to its `context/` directory, and the profile body instructs agents to read them.
 Prompt composition therefore only stats those files and never opens one, so there is no way for a large
-scope to bloat a prompt. The TUI separately opens a bounded startup snapshot with size and encoding
-guards; headless mode does not.
+scope to bloat a prompt.
+For display only, the TUI opens a bounded snapshot of them at startup, with size and encoding guards, and
+`revmux web` takes its own each time its round changes state, leaving out links that resolve outside the round.
+A headless review opens none.
 
 ### Prior rounds are injected, not a variable
 
@@ -395,7 +401,7 @@ the `revmux config` payload, where an untagged field would emit `URL` rather tha
 - every lens named by a roster entry exists
 - every stage named by a profile's `stages:` block is one the pipeline dispatches — `synthesis` or
   `verify`, not merely a `prompts/*.md` that loaded
-- every `model:` parses: the binary is `claude` or `codex`, and an effort suffix is one of `low`,
+- every `model:` parses: the binary is `claude`, `codex`, `agy` or `opencode`, and an effort suffix is one of `low`,
   `medium`, `high`, `xhigh`, `max`. `parseRunner` is the only way a runner is built, so it is the only
   place either vocabulary is checked — a second check elsewhere is unreachable code pretending to guard
 - `color`, when present, is an ANSI-16 name (`red`, `bright-blue`, …) or `#RRGGBB`

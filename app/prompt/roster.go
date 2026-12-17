@@ -14,6 +14,8 @@ import (
 
 const (
 	executorClaude = "claude"
+	// executorOpencode is named by parseRunner as well as listed here, since its model ids keep a colon
+	executorOpencode = "opencode"
 
 	// overrideAgent is the name the --lenses override's single agent carries. It reaches
 	// Finding.sources and becomes agents/<name>.jsonl, so it can never be empty.
@@ -26,7 +28,7 @@ const (
 
 // the two accepted vocabularies, checked by validate and reported verbatim by `revmux config`.
 var (
-	executors = []string{executorClaude, "codex"}
+	executors = []string{executorClaude, "codex", "agy", executorOpencode}
 	efforts   = []string{"low", "medium", "high", "xhigh", "max"}
 )
 
@@ -104,8 +106,8 @@ type Stage struct {
 	runner   Runner
 }
 
-// AgentSpec is one roster entry. Color is the resolved form a renderer hands straight to lipgloss —
-// an ANSI index "0"-"15" or the original #RRGGBB — and ColorName is the authored value, empty when
+// AgentSpec is one roster entry. Color is the resolved form Paint and SGR build an escape sequence
+// from: an ANSI index "0"-"15" or the original #RRGGBB. ColorName is the authored value, empty when
 // the color came from the palette, so `revmux config` reads back `cyan` rather than "6".
 type AgentSpec struct {
 	Name      string   `json:"name"`
@@ -261,16 +263,19 @@ func (a AgentSpec) checkName() error {
 // output show one agent in one color. It emits raw SGR rather than going through lipgloss: a nested
 // lipgloss render ends in a full reset that kills the enclosing pane's background.
 func (a AgentSpec) Paint(s string) string {
-	seq := a.sgr()
+	seq := a.SGR()
 	if seq == "" || s == "" {
 		return s
 	}
 	return seq + s + ansiDefaultFg
 }
 
-// sgr renders the resolved color as a foreground sequence. An index picks the color out of the
-// reader's own terminal theme; a hex value asks for that exact shade and ignores the theme.
-func (a AgentSpec) sgr() string {
+// SGR is the foreground sequence Paint opens with, for a renderer that has to re-open the color
+// itself: after an inline span closed it, or at the start of a wrapped row. It is empty when the
+// agent has no usable color, and Paint then returns its argument unchanged. An index picks the
+// color out of the reader's own terminal theme; a hex value asks for that exact shade and ignores
+// the theme.
+func (a AgentSpec) SGR() string {
 	if strings.HasPrefix(a.Color, "#") {
 		rgb, err := strconv.ParseUint(a.Color[1:], 16, 32)
 		if err != nil {

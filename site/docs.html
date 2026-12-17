@@ -111,6 +111,7 @@
         <a href="#init">revmux init</a>
         <a href="#stats">revmux stats</a>
         <a href="#cleanup">revmux cleanup</a>
+        <a href="#web">revmux web</a>
         <b>around it</b>
         <a href="#skills">agent skills</a>
         <a href="#development">development</a>
@@ -129,7 +130,8 @@
           <h1>revmux</h1>
           <p class="lede">
             A supervised multi-agent review, normally launched by your coding agent rather than typed by you.
-            revmux spawns <code>claude --print</code> and <code>codex exec</code> subprocesses, watches them,
+            revmux spawns <code>claude --print</code>, <code>codex exec</code>, <code>agy --print</code> and
+            <code>opencode run</code> subprocesses, watches them,
             and returns findings on stdout as JSON or markdown.
           </p>
         </div>
@@ -146,7 +148,7 @@
           <a href="#skills">shipped skill</a> does the rest: it works out what is under review, gathers the
           context, writes the round, launches revmux, reads the report back and acts on it. To that agent
           revmux is a black box with a stable contract, context in and a verified report out, which is why the
-          report is JSON by default and why every subcommand answers in JSON too. Running it by hand works
+          report is JSON by default and why the subcommands answer in JSON too. Running it by hand works
           exactly the same way and is how the pages here describe it, but it is not the usual path.
         </p>
         <p>
@@ -187,10 +189,10 @@
 rpm -i revmux_&lt;version&gt;_linux_amd64.rpm</pre>
         <h3>From source</h3>
         <p>With a Go toolchain:</p>
-        <pre class="code">go install github.com/umputun/revmux/app@latest</pre>
+        <pre class="code">go install github.com/umputun/revmux/app/revmux@latest</pre>
         <p>
-          The binary is installed as <code>app</code>, so rename it to <code>revmux</code>, or build from a
-          clone instead:
+          The <code>revmux</code> binary lands in <code>GOBIN</code> (defaults to <code>$(go env GOPATH)/bin</code>).
+          Or build from a clone instead:
         </p>
         <pre class="code">git clone https://github.com/umputun/revmux.git &amp;&amp; cd revmux
 make build        <span class="c-dim"># produces .bin/revmux</span>
@@ -204,14 +206,22 @@ make install      <span class="c-dim"># and symlinks it to /usr/local/bin/revmux
 
         <h3>The agent skill</h3>
         <p>
-          The binary runs a review; the skill is what asks for one. Install it in Claude Code with two slash
-          commands, and the repository becomes a plugin marketplace of one:
+          The binary runs a review; the skill is what asks for one. The repository is a plugin marketplace of
+          one: Claude Code and Codex install from it, and agy imports the Claude Code package:
         </p>
-        <pre class="code">/plugin marketplace add umputun/revmux
-/plugin install revmux@revmux</pre>
+        <pre class="code"><span class="c-dim"># Claude Code</span>
+claude plugin marketplace add umputun/revmux
+claude plugin install revmux@revmux
+
+<span class="c-dim"># Codex</span>
+codex plugin marketplace add umputun/revmux
+codex plugin add revmux@revmux
+
+<span class="c-dim"># Antigravity CLI (agy); rerun to update</span>
+agy plugin install https://github.com/umputun/revmux</pre>
         <p>
-          For Codex CLI, copy the tree instead:
-          <code>cp -r plugins/codex/skills/revmux ~/.codex/skills/revmux</code>. After either, ask for a
+          Install through one marketplace only. If you previously copied or symlinked the Codex skill into
+          <code>~/.codex/skills/revmux</code>, remove that copy after installing the plugin. Then ask for a
           review in words and the skill does the rest. <a href="#skills">What it does</a> is further down.
         </p>
 
@@ -227,17 +237,89 @@ make install      <span class="c-dim"># and symlinks it to /usr/local/bin/revmux
           </li>
           <li><code>claude-only</code>: claude alone</li>
           <li><code>codex-only</code>: codex alone</li>
+          <li><code>comprehensive-plus</code>: claude, codex and <code>agy</code>, the Antigravity CLI</li>
         </ul>
         <p>
+          A profile or roster entry of your own that names <code>agy</code> or <code>opencode</code> needs it
+          installed and signed in as well. No shipped profile names <code>opencode</code>: it fronts whichever
+          providers you have authenticated with <code>opencode auth login</code>, so it is how a model such as
+          deepseek joins a review, through a <a href="#model-string">model string</a> in a profile of your own.
+        </p>
+        <p>
           <code>preflight.sh</code> in the shipped skill answers it for any profile and any invocation,
-          <code>--lenses</code> included.
+          <code>--lenses</code>, <code>--no-synthesis</code> and <code>--no-verify</code> included.
         </p>
         <p>
           <code>ANTHROPIC_API_KEY</code> is stripped from the child environment by default so
           <code>claude</code> uses interactive subscription auth. Pass
-          <code>--preserve-anthropic-api-key</code> if you authenticate by key. <code>CLAUDECODE</code> is
+          <code>--preserve-anthropic-api-key</code> if you authenticate by key. The same goes for
+          <code>opencode</code>, so a headless <code>opencode/anthropic/…</code> model keyed by that variable
+          needs <code>opencode auth login</code>, or the flag, which hands the key to the claude agents too.
+          <code>CLAUDECODE</code> is
           always stripped, since a <code>claude</code> child refuses to start when it thinks it is a nested
           session.
+          <code>claude</code> agents get <code>FORCE_PROMPT_CACHING_5M=1</code>, so they write 5-minute
+          prompt cache rather than the 1-hour cache a subscription defaults to: an agent re-reads its prefix
+          seconds apart and exits within minutes, and a 1-hour write costs 2x base input against 1.25x.
+          The variable also overrides the <code>promptCacheTtl</code> and <code>subagentPromptCacheTtl</code>
+          settings keys, wherever they are set: managed settings, or <code>--settings</code> in a
+          <code>claude</code> wrapper. To opt out, put one of
+          <code>FORCE_PROMPT_CACHING_5M</code>, <code>CLAUDE_CODE_PROMPT_CACHE_TTL</code>,
+          <code>CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL</code>, <code>ENABLE_PROMPT_CACHING_1H</code> or
+          <code>ENABLE_PROMPT_CACHING_1H_BEDROCK</code> in revmux's own environment; revmux then sets nothing.
+        </p>
+        <p>
+          <code>claude</code> also runs with <code>--setting-sources ""</code>, which skips the user, project
+          and local settings layers: your user <code>settings.json</code>, and the reviewed checkout's
+          <code>.claude/settings.json</code>, whose hooks would otherwise run on your machine during the
+          review. An <code>apiKeyHelper</code>, permission rules, sandbox settings or <code>env</code> set in
+          those layers never reach the agents; managed settings still apply. To supply settings, put a
+          <code>claude</code> wrapper first on <code>PATH</code> that runs the real binary with
+          <code>--settings &lt;file&gt;</code> added, using absolute paths for the binary, the settings file
+          and any helper it names, all outside the reviewed checkout.
+        </p>
+        <p>
+          <code>agy</code> runs with a per-run <code>--settings</code> overlay denying <code>write_file(*)</code>,
+          which covers its file-writing and editing tools and the subagents it starts. Shell commands still
+          run, so a redirect can still write a file, the same as claude's Bash. The same overlay allows
+          <code>read_file(*)</code>, because agy runs shell commands in a sandbox that otherwise hides files
+          a git config may include, and then every git command fails; a reviewer can therefore read anything
+          on the machine, <code>~/.ssh</code> included, as a claude reviewer already can.
+        </p>
+        <p>
+          An agy thinking step writes nothing until it is done, and on a high-effort model one can outlast
+          the default <code>--idle-timeout</code>: steps of over two minutes were measured on
+          <code>gemini-4-neon-high</code>. An agy agent therefore runs under a 5m idle timeout while claude
+          and codex keep the 2m default, and each agy agent logs the value it runs under. Pass
+          <code>--idle-timeout</code> or set <code>idle-timeout</code> in the config and every executor,
+          agy included, uses that instead.
+        </p>
+        <p>
+          <code>opencode</code> must be v2. It always runs with <code>--standalone</code>, which keeps the
+          prompt from being handed to a background service that never sees the run's own environment, and with
+          both <code>OPENCODE_CONFIG_PROJECT_DISABLE=1</code> and <code>OPENCODE_DISABLE_PROJECT_CONFIG=1</code>,
+          so the reviewed repository's <code>opencode.json</code> and <code>.opencode/</code> never load: they
+          can start MCP servers and plugins, which would be the change under review running code on your
+          machine. The cost is that opencode does not read the repository's root <code>AGENTS.md</code>; one in
+          a subdirectory is still read once a file beside it is. A relative <code>OPENCODE_CONFIG</code> or
+          <code>OPENCODE_CONFIG_DIR</code> you set is resolved against the directory revmux started in, not the
+          reviewed checkout.
+        </p>
+        <p>
+          Your global <code>~/.config/opencode</code> still loads, and its plugins and MCP servers still start.
+          Unlike claude, which drops your MCP servers, opencode would let a reviewer call an MCP tool without a
+          prompt, so revmux closes the tool set instead: an inline config in <code>OPENCODE_CONFIG_CONTENT</code>
+          denies everything, then allows <code>read</code> (keeping opencode's own <code>.env</code> rules),
+          <code>grep</code>, <code>glob</code>, <code>shell</code>, <code>webfetch</code>, <code>websearch</code> and
+          reads outside the working directory. There is no edit, write or patch tool, no subagent and no MCP
+          tool; a redirect can still write a file, the same as claude's Bash. The rules are repeated on the
+          <code>build</code> agent <code>run</code> is pinned to, so an agent rule in your own config cannot reopen
+          them, and that cuts both ways: your own <code>shell</code>, <code>webfetch</code> or
+          <code>external_directory</code> deny does not hold for a reviewer either. <code>share</code> is pinned
+          to <code>disabled</code> and sessions are created archived. opencode has no schema flag, so it gets
+          codex's output contract and the answer is read from the text of its final step. It reports no model
+          on its stream, so <code>actual_model</code> is empty for an opencode agent. It shares agy's 5m idle
+          timeout for the same reason: a thinking step writes nothing until it is done.
         </p>
         <p>
           <code>claude</code> runs with <code>--strict-mcp-config</code>, so a review boots no MCP servers
@@ -295,14 +377,15 @@ revmux --task pr-123 --run 02-after-fix &gt; findings.json</pre>
           </li>
           <li>
             <strong>synthesize.</strong> One model call. It merges every source's findings, dedupes on
-            <code>(file, line ±2)</code>, boosts confidence where distinct sources corroborate, splits out open
-            questions and pre-existing issues, and drops weak singletons. It is told the true source roster as
+            <code>(file, line ±2)</code>, boosts confidence where distinct sources corroborate, and splits out
+            open questions and pre-existing issues. It drops nothing: a single-source, low-confidence finding
+            still reaches verify, which is where it is confirmed or rejected. It is told the true source roster as
             data, including which agents degraded.
           </li>
           <li>
             <strong>verify.</strong> Parallel agents grouped by directory, thin directories merged and the group
             count capped. Each verifier sees only its own group, so it cannot anchor on a neighbouring finding.
-            Every finding comes back with a verdict: confirmed, refined, rejected, immaterial or pre-existing.
+            Every finding comes back with a verdict, and with the verifier's reason when it gave one: confirmed, refined, rejected, immaterial or pre-existing.
           </li>
         </ol>
         <p>
@@ -323,11 +406,21 @@ revmux --task pr-123 --run 02-after-fix &gt; findings.json</pre>
 
         <h2 id="supervision">Supervision and degrade <a class="anchor" href="#supervision">#</a></h2>
         <p>
-          A <strong>finder</strong> that produces no output for <code>--idle-timeout</code> (2m by default) is
-          killed and retried once. So is one that exceeds <code>--hard-timeout</code> (20m per attempt). On a
+          A <strong>finder</strong> that produces no output for <code>--idle-timeout</code> (2m by default, 5m
+          for an agy or opencode agent when unset) is
+          killed and retried once, after a short jittered pause so the relaunch does not land in whatever
+          window killed it. So is one that exceeds <code>--hard-timeout</code> (20m per attempt). On a
           second failure the agent is marked degraded and the run continues: the report banner names the
           missing agent, and synthesis is told the real source count rather than being left to assume a full
           roster. A run where every source degraded is a tool error, not a clean empty report.
+        </p>
+        <p>
+          <strong>A codex agent whose sandbox refused its commands is degraded too.</strong> When it raised
+          nothing, started no command, and its session shows macOS refusing to apply the sandbox, it is marked
+          degraded at once, without a retry. The likely cause is revmux itself running inside another sandbox,
+          so start it outside. This covers that one refusal only: an agent whose session file is missing or
+          does not show the message, or one blocked by a Linux sandbox, still reads as a source that found
+          nothing.
         </p>
         <p>
           <strong>Verification is single-attempt.</strong> A verifier that fails, times out, or answers with
@@ -510,7 +603,7 @@ Reviewing the token exchange path after the provider swap.</pre>
 ├── prompts/
 │   ├── profiles/
 │   │   ├── comprehensive.md  roster front matter + shared preamble + severity bar
-│   │   ├── focused.md  final.md  claude-only.md  codex-only.md
+│   │   ├── comprehensive-plus.md  focused.md  final.md  claude-only.md  codex-only.md
 │   │   └── grill-me.md  expert.md  triage.md
 │   ├── synthesis.md
 │   └── verify.md
@@ -552,7 +645,7 @@ agents:
   - {name: bugs+impl,    lenses: [bugs, impl],            color: cyan}
   - {name: arch+quality, lenses: [architecture, quality], color: magenta}
   - {name: docs+tests,   lenses: [docs, tests, comments], color: green}
-  - {name: adversarial, lenses: [adversarial], model: codex/gpt-5.6-sol:high, color: yellow}
+  - {name: adversarial, lenses: [adversarial], model: codex/gpt-6.2-sol:high, color: yellow}
 ---</pre>
         <p>
           The top-level runner is inheritance, not a fixed review topology. This supports single-vendor profiles
@@ -562,17 +655,20 @@ agents:
           lenses define the job independently of the runner.
         </p>
 
-        <h3>The model string</h3>
+        <h3 id="model-string">The model string</h3>
         <p>
           One <code>model</code> string selects the binary, the model and the effort together. The binary leads
-          and is mandatory, either <code>claude</code> or <code>codex</code>, so a value validates itself and
-          revmux never has to guess which CLI runs <code>gpt-5.6-sol</code> from a catalog of model names that
+          and is mandatory, <code>claude</code>, <code>codex</code>, <code>agy</code> or <code>opencode</code>, so a value validates itself and
+          revmux never has to guess which CLI runs <code>gpt-6.2-sol</code> from a catalog of model names that
           would go stale.
         </p>
         <pre class="code">claude                   claude, its own default model and effort
 claude/opus:high         fully specified
-codex/gpt-5.6-sol        effort falls back to the profile's, then the binary's
-codex:high               codex's default model at high effort</pre>
+codex/gpt-6.2-sol          effort falls back to the profile's, then the binary's
+codex:high               codex's default model at high effort
+agy/gemini-4-neon:high   an agy model family at one of its efforts
+opencode/openrouter/deepseek/deepseek-v4-flash:high
+                         opencode's own provider/model, effort as its #variant</pre>
         <p>
           The three travel together because they are not independent: <code>opus</code> means nothing to codex.
           A file cannot state a pairing that will not run, and an entry naming a different binary than the
@@ -580,7 +676,40 @@ codex:high               codex's default model at high effort</pre>
           refused, since <code>claude/</code> is a second spelling of <code>claude</code>. It parses on the first
           <code>/</code> so a model whose own name has one survives, and on the last <code>:</code>, whose
           suffix must be a real effort: <code>:hgih</code> is a load error rather than a typo nobody sees.
+          opencode is the exception, because its model ids carry colons of their own: under
+          <code>opencode/</code> a suffix that is not an effort stays part of the model, and a typo there fails
+          at launch instead.
         </p>
+        <p>
+          An agy model is written as its family, <code>gemini-4-neon</code>, with the effort after the colon.
+          <code>agy models</code> lists the variants with the effort in the name, and agy refuses such a
+          variant beside a different effort, including one inherited from the profile, so the reviewer
+          fails every attempt. The effort, written or inherited, must be one agy offers for that family.
+        </p>
+        <p>
+          An opencode model is everything after the first slash, opencode's own <code>provider/model</code> as
+          <code>OPENCODE_CONFIG_PROJECT_DISABLE=1 OPENCODE_DISABLE_PROJECT_CONFIG=1 opencode models --standalone</code>
+          lists it. Run that from the directory you launch reviews from, never inside a pull request's checkout:
+          <code>models</code> loads the project config of wherever it runs. The effort becomes its variant,
+          <code>provider/model#high</code>. Variants are per model and an unavailable one fails the run before
+          any request, and a model with no variants refuses every effort, an inherited one included. An effort
+          on a bare <code>opencode</code>, written or inherited, has no model to attach to and is not applied.
+          So when a profile mixes opencode with other binaries, drop the effort from the profile's
+          <code>model:</code> and put it on the agents and stages that need it. A colon in the model id, as in <code>ollama/qwen3:8b</code> or an OpenRouter
+          <code>:free</code> variant, stays part of the model unless what follows it is an effort word, so
+          <code>opencode/ollama/qwen3:8b:high</code> is that model at <code>high</code>. A claude review with a deepseek peer is a profile of your own, under
+          <code>~/.config/revmux/prompts/profiles/</code> or <code>./.revmux/prompts/profiles/</code>:
+        </p>
+        <pre class="code">---
+description: claude lenses with a deepseek adversarial peer
+model: claude/opus:high
+agents:
+  - {name: bugs+impl,    lenses: [bugs, impl]}
+  - {name: arch+quality, lenses: [architecture, quality]}
+  - {name: docs+tests,   lenses: [docs, tests, comments]}
+  - {name: adversarial,  lenses: [adversarial], model: opencode/openrouter/deepseek/deepseek-v4-flash:high}
+---
+&lt;the body of a shipped profile, such as claude-only.md&gt;</pre>
         <p>
           A stage resolves through three layers in turn: its <code>stages:</code> override, the stage file's own
           <code>model:</code>, then the profile's. The shipped <code>synthesis.md</code> and
@@ -614,6 +743,13 @@ codex:high               codex's default model at high effort</pre>
                 </td>
               </tr>
               <tr>
+                <td>comprehensive-plus</td>
+                <td class="prose">
+                  <code>comprehensive</code> plus a second adversarial peer on agy
+                  <code>gemini-4-neon:high</code>, five agents in all
+                </td>
+              </tr>
+              <tr>
                 <td>focused</td>
                 <td class="prose">one <code>bugs</code> agent plus the codex peer, for a small or time-boxed change</td>
               </tr>
@@ -641,7 +777,7 @@ codex:high               codex's default model at high effort</pre>
               <tr>
                 <td>expert</td>
                 <td class="prose">
-                  two agents at the highest effort, codex <code>gpt-5.6-sol:xhigh</code> and claude
+                  two agents at xhigh, codex <code>gpt-6.3-astra:xhigh</code> and claude
                   <code>fable:xhigh</code>, each carrying all eight lenses, both stages on fable
                 </td>
               </tr>
@@ -665,7 +801,7 @@ codex:high               codex's default model at high effort</pre>
         </p>
         <h3>Writing your own</h3>
         <p>
-          The eight are starting points, not the menu. A profile is a file under
+          The nine are starting points, not the menu. A profile is a file under
           <code>prompts/profiles/</code> in any of the three layers, so dropping
           <code>.revmux/prompts/profiles/release.md</code> into a project makes
           <code>--profile release</code> work, with no registration step anywhere. The same is true of lenses:
@@ -678,8 +814,8 @@ model: claude/opus:high
 agents:
   - {name: money,     lenses: [bugs, impl, payments],   color: red}
   - {name: contracts, lenses: [architecture, docs],     color: cyan}
-  - {name: peer,      lenses: [adversarial], model: codex/gpt-5.6-sol:xhigh}
-  - {name: second,    lenses: [bugs],        model: codex/gpt-5.6-sol:high}
+  - {name: peer,      lenses: [adversarial], model: codex/gpt-6.2-sol:xhigh}
+  - {name: second,    lenses: [bugs],        model: codex/gpt-6.2-sol:high}
 stages:
   synthesis: claude/opus:high
   verify:    claude/sonnet:low
@@ -698,8 +834,7 @@ receives, including what counts as critical, major and minor here.</pre>
           <code>triage</code> reviews an issue, a proposal or a discussion instead of a change. Its severities
           rate how much a point bears on the decision rather than what goes wrong at runtime, and it returns
           arguments for a maintainer to weigh. revmux decides nothing. Run it with
-          <code>--no-synthesis</code>: every argument on a four-way panel is single-source by construction, so
-          the drop rule eats the minor ones and the confidence boost fires on agreement between agents told to
+          <code>--no-synthesis</code>: the confidence boost fires on agreement between agents told to
           disagree. <code>--verify-group-by source</code> keeps each panelist's case in front of its own
           verifier.
         </p>
@@ -710,8 +845,8 @@ receives, including what counts as critical, major and minor here.</pre>
           selects which binary runs it. There is no codex-specific prompt file: codex is an entry whose
           <code>model:</code> names it, composing <code>lenses/adversarial.md</code>, so the adversarial lens
           runs on claude by changing one word and <code>bugs</code> runs on codex the same way. Lens text stays
-          executor-agnostic, and the output-contract difference (claude has <code>--json-schema</code>, codex
-          does not) is injected by the executor.
+          executor-agnostic, and the output-contract difference (claude and agy have <code>--json-schema</code>,
+          codex and opencode do not) is injected by the executor.
         </p>
         <div class="scroll-x">
           <table class="tbl">
@@ -772,14 +907,16 @@ receives, including what counts as critical, major and minor here.</pre>
               <tr><th>flag</th><th>default</th><th>meaning</th></tr>
             </thead>
             <tbody>
-              <tr><td>--idle-timeout</td><td>2m</td><td class="prose">kill and retry an agent after this long with no output</td></tr>
+              <tr><td>--idle-timeout</td><td>2m</td><td class="prose">kill and retry an agent after this long with no output; an agy or opencode agent gets 5m when it is not set</td></tr>
               <tr><td>--hard-timeout</td><td>20m</td><td class="prose">kill an agent after this long, per attempt</td></tr>
               <tr><td>--stagger-delay</td><td>30s</td><td class="prose">how long to wait for the first agent before releasing the rest</td></tr>
-              <tr><td>--max-parallel</td><td>4</td><td class="prose">how many agents run at once</td></tr>
+              <tr><td>--max-parallel</td><td>6</td><td class="prose">how many agents run at once</td></tr>
               <tr><td>--verify-groups</td><td>6</td><td class="prose">cap on the number of verifier groups</td></tr>
               <tr><td>--verify-group-by</td><td>dir</td><td class="prose">key verifier groups by directory or by the agent that raised the finding</td></tr>
               <tr><td>--tasks-dir</td><td>./.revmux/tasks</td><td class="prose">root directory holding task directories</td></tr>
               <tr><td>--auto-exit</td><td>0s</td><td class="prose">close the terminal UI this long after the report arrives; 0 never closes it</td></tr>
+              <tr><td>--web-idle</td><td>5m</td><td class="prose">stop the web viewer this long after the review ended with no page open; zero or less is refused</td></tr>
+              <tr><td>--codex-sandbox</td><td>read-only</td><td class="prose">sandbox codex agents run their commands under: read-only, workspace-write or danger-full-access. danger-full-access is for a container that is itself the isolation boundary, where codex&#39;s own bubblewrap sandbox cannot start, so every command fails before it runs while the agent still returns schema-valid empty findings</td></tr>
               <tr><td>--profile</td><td>comprehensive</td><td class="prose">profile naming the roster to run</td></tr>
             </tbody>
           </table>
@@ -814,14 +951,16 @@ receives, including what counts as critical, major and minor here.</pre>
      "severity": "major", "confidence": 90,
      "title": "...", "body": "...", "fix": "...",
      "sources": ["bugs+impl", "adversarial"], "lenses": ["bugs", "adversarial"],
-     "verdict": "confirmed"}
+     "verdict": "confirmed", "reason": "..."}
   ],
-  "open_questions": [], "pre_existing": [], "immaterial": [],
+  "open_questions": [], "pre_existing": [], "immaterial": [], "rejected": [],
   "stats": {
     "started_at": "2026-07-26T16:02:11Z", "finished_at": "2026-07-26T16:07:44Z",
     "duration_ms": 333000, "tokens": 184920,
-    "stages": [{"name": "find", "duration_ms": 201000},
-               {"name": "synthesis", "duration_ms": 62000,
+    "stages": [{"name": "find", "duration_ms": 201000, "tokens": 141200},
+               {"name": "synthesis", "duration_ms": 62000, "tokens": 25270,
+                "executor": "claude", "model": "opus", "effort": "high"},
+               {"name": "verify", "duration_ms": 68000, "tokens": 18450,
                 "executor": "claude", "model": "opus", "effort": "high"}]
   }
 }</pre>
@@ -830,13 +969,28 @@ receives, including what counts as critical, major and minor here.</pre>
           zero <code>line</code> means a file-level finding that renders as the bare path.
           <code>verdict</code> is one of <code>confirmed</code>, <code>refined</code>, <code>rejected</code>,
           <code>immaterial</code>, <code>pre_existing</code>, or <code>unverified</code> when nobody checked it,
-          whether because the stage was skipped or because that group's verifier failed. Empty lists are emitted as arrays rather than <code>null</code>.
+          whether because the stage was skipped or because that group's verifier failed. <code>reason</code> is the
+          verifier's one-line account of its verdict when it gave one, and a rejected finding moves to
+          <code>rejected</code> with it.
+          Empty lists are emitted as arrays rather than <code>null</code>.
+          The <code>agents</code> list above is shortened to its first entry; a real run lists every roster agent,
+          and their tokens add up to find's.
+        </p>
+        <p>
+          Each stage entry carries the tokens that stage's CLI reported, failed attempts included, and find's is
+          the sum of its agents', so the entries add up to the run total exactly. A skipped stage has no entry.
+          The report's <code>stats.stages</code> lists every stage that ran, with the run total in
+          <code>stats.tokens</code>, and <code>manifest.json</code> repeats it as its top-level <code>stages</code>,
+          with the run total in its top-level <code>tokens</code>. A stage snapshot is written as its own stage finishes,
+          so it lists only the stages done by then, and its entries add up to its own <code>stats.tokens</code>.
+          Counts are not the same quantity across executors, and find's may add up claude, codex, agy and opencode agents
+          together, so compare stage counts only within one executor.
         </p>
         <p>
           <code>--min-confidence</code> filters once, before anything renders, and the printed report, the
           findings browser and the exit code are all computed from the filtered set. A finding the exit code
-          says is absent is never listed in the TUI. Open questions, pre-existing and immaterial findings pass
-          through untouched.
+          says is absent is never listed in the TUI. Open questions, pre-existing, immaterial and rejected
+          findings pass through untouched.
         </p>
 
         <h2 id="exit-codes">Exit codes <a class="anchor" href="#exit-codes">#</a></h2>
@@ -851,9 +1005,11 @@ receives, including what counts as critical, major and minor here.</pre>
               <tr>
                 <td>2</td>
                 <td class="prose">
-                  tool error: bad config, unreadable prompt tree, an omitted <code>--run</code>, a round with no
+                  tool error: an unknown word or flag on the command line, bad config, unreadable prompt tree, an
+                  omitted <code>--run</code>, a round with no
                   <code>input/</code> or an empty <code>scope.md</code>, a round that has already run or is being
-                  written by another run, an unwritable run artifact, or every source degraded
+                  written by another run, an unwritable run artifact, every source degraded, or a delivered
+                  <code>SIGINT</code> or <code>SIGTERM</code>
                 </td>
               </tr>
             </tbody>
@@ -861,7 +1017,8 @@ receives, including what counts as critical, major and minor here.</pre>
         </div>
         <p>
           The subcommands use the same <code>2</code> for their own tool errors and never exit <code>1</code>:
-          there is no report and so no threshold to be above. A run that exits <code>2</code> usually leaves no
+          there is no report and so no threshold to be above. <code>revmux web</code> exits <code>0</code> when its
+          time is up and when it is interrupted, since both are how it normally ends. A run that exits <code>2</code> usually leaves no
           report, the exception being a failure writing the report to stdout, which happens after the round is
           archived.
         </p>
@@ -882,7 +1039,8 @@ receives, including what counts as critical, major and minor here.</pre>
         </p>
         <pre class="code">&lt;tasks-dir&gt;/pr-123/02-after-fix/
 ├── input/                    the scope, goal, profile and context this round was reviewed against
-├── manifest.json             roster, prompt provenance and hashes, requested vs actual model, timings
+├── manifest.json             roster, prompt provenance and hashes, requested vs actual model,
+│                             per-agent and per-stage tokens, timings
 ├── prompts/
 │   ├── agents/               composed prompt per agent, post-substitution: the bytes the model saw
 │   │   ├── bugs+impl.md
@@ -896,7 +1054,7 @@ receives, including what counts as critical, major and minor here.</pre>
 │   ├── 1-found.json          findings as the find stage left them
 │   ├── 2-synthesized.json
 │   └── 3-verified.json
-├── events.jsonl              revmux's own decisions: stalls, retries, degrades, stage transitions
+├── events.jsonl              revmux's own decisions: what resolved, stalls, retries, degrades, stage transitions, a cancel
 ├── agents/                   verbatim tees; own subdir so an agent named `events` cannot collide
 │   ├── bugs+impl.jsonl       claude stream-json
 │   ├── bugs+impl.retry.jsonl a retried agent keeps both attempts
@@ -1023,6 +1181,21 @@ receives, including what counts as critical, major and minor here.</pre>
 16:09:03               6m52s, sources 4/4, degraded none
 16:09:03               6 findings: 1 major, 5 minor</pre>
         <p>
+          The log opens with what the run resolved: the round, the profile and both stage prompts with the
+          layer that supplied each and its path, every agent with the runner it runs on, and any lens a disk
+          layer overrides. A stale <code>./.revmux/prompts</code> tree shows there before anything runs. The
+          TUI opens its combined log with the same block, and <code>events.jsonl</code> keeps it as the first
+          <code>resolved</code> event, which survives a round whose manifest stays empty.
+        </p>
+        <pre class="code">16:02:11 ── pr-123/01-initial ──
+16:02:11 profile      comprehensive  user
+         ~/.config/revmux/prompts/profiles/comprehensive.md
+16:02:11 synthesis    claude/opus    project
+         ./.revmux/prompts/synthesis.md
+16:02:11 verify       claude/opus    embedded
+16:02:11 bugs+impl    claude/opus:xhigh  bugs, impl
+16:02:11 adversarial  codex/gpt-6.2-sol  adversarial</pre>
+        <p>
           The closing three lines are written after the last event, to say what the run came to. They carry
           counts only: the findings themselves go to stdout, and a degraded run names its missing sources here
           rather than leaving the log looking like a complete one.
@@ -1030,7 +1203,22 @@ receives, including what counts as critical, major and minor here.</pre>
         <p>
           <kbd>Ctrl-C</kbd> delivers a signal under <code>--no-tui</code>. While the TUI is running it does not:
           the terminal is in raw mode, so the keystroke reaches revmux as a key rather than a signal. A second
-          <kbd>Ctrl-C</kbd>, once the TUI has restored the terminal, cancels.
+          <kbd>Ctrl-C</kbd>, once the TUI has restored the terminal, cancels. A canceled run starts no
+          further stage, exits <code>2</code>, and its log and <code>events.jsonl</code> end on the stage the
+          cancel was seen in and what caused it.
+        </p>
+        <p>
+          In Ghostty 1.2.0 or later, and in agterm versions that display terminal progress, a progress bar
+          shows while the review runs. It is sent with the <code>OSC 9;4</code> escape to the controlling
+          terminal, never to stdout. It is indeterminate until the finished share reaches 1%, then the share of roster
+          agents and later stages finished, and it holds during verify, whose length is unknown until it ends.
+          revmux clears it before the findings browser opens and whenever the run returns; after a hard kill
+          the terminal drops it on its own a few seconds later. Other terminals get nothing, since some read
+          the same escape as a desktop notification. revmux sends the bar only when
+          <code>TERM_PROGRAM</code>, and <code>TERM_PROGRAM_VERSION</code> for Ghostty, name a supported
+          terminal and its controlling terminal opens. A run inside tmux or over ssh usually shows no bar,
+          since tmux replaces <code>TERM_PROGRAM</code> and ssh does not pass it on by default, and a run
+          with no controlling terminal, such as one started in the background by an agent, shows none.
         </p>
 
         <h2 id="config">revmux config <a class="anchor" href="#config">#</a></h2>
@@ -1058,7 +1246,7 @@ receives, including what counts as critical, major and minor here.</pre>
                 "roster": [...], "stages": [...]}],
   "lenses": [{"name": "adversarial", "description": "..."}],
   "stages": [{"name": "synthesis", "description": "..."}],
-  "vocabulary": {"executors": ["claude", "codex"],
+  "vocabulary": {"executors": ["claude", "codex", "agy", "opencode"],
                  "efforts": ["low", "medium", "high", "xhigh", "max"]},
   "paths": {
     "tasks_dir": "/abs/project/.revmux/tasks",
@@ -1153,7 +1341,7 @@ receives, including what counts as critical, major and minor here.</pre>
         <p>
           <strong>Per agent.</strong> <code>raised</code> is what it put on the table before synthesis merged
           anything; <code>survived</code> is what was still there in the round's last stage snapshot, counted
-          across all four of that report's arrays; and <code>corroborated</code> is the subset of those another
+          across its four survivor arrays, <code>rejected</code> excluded; and <code>corroborated</code> is the subset of those another
           agent independently reached. The attribution is exact rather than model-supplied.
         </p>
         <p>
@@ -1227,6 +1415,38 @@ receives, including what counts as critical, major and minor here.</pre>
           </p>
         </div>
 
+        <h2 id="web">revmux web <a class="anchor" href="#web">#</a></h2>
+        <p>
+          <code>revmux web --task &lt;id&gt; --run &lt;name&gt;</code> shows one round as a web page: every agent
+          with what it is doing, the log, the round's inputs, and the findings once the report is in. It is for
+          a review running in the background, where there is no terminal to draw the TUI in, and it opens a
+          finished round just as well.
+        </p>
+        <pre class="code"><span class="c-amber">$</span> revmux web --task pr-123 --run 01-initial
+{
+  "url": "http://127.0.0.1:53127/K7Q2M5XJ4TWN6RBZC3HVDYPA5E/"
+}</pre>
+        <p>
+          The command prints the address and keeps serving, so run it in the background. It is a process of its
+          own: start it before, during or after the review, and stopping it never touches the review. An open
+          page updates every second while the review runs and moves to the findings when they arrive, unless you
+          have picked another tab. Opened inside agterm it takes the terminal's theme colors; any other browser
+          shows it dark.
+        </p>
+        <p>
+          It stops <code>--web-idle</code> after the review ended or a page last asked for an update, whichever is
+          later, <code>5m</code> by default. An open page keeps asking, so it stays up. Before the review starts
+          the limit is ten minutes instead. The same command opens the round again, at a new address.
+        </p>
+        <div class="note">
+          <p>
+            <b>The page only reads.</b> The server listens on <code>127.0.0.1</code> alone, and its address carries
+            a random key, so treat the address as private to you. The page has no control over the review and
+            shows nothing from outside the round: an input that is a link to a file elsewhere gets a notice
+            instead of that file's text.
+          </p>
+        </div>
+
         <h2 id="skills">Agent skills <a class="anchor" href="#skills">#</a></h2>
         <p>
           revmux is built to be driven by a caller model, and the repository ships that caller as a skill for
@@ -1244,14 +1464,24 @@ receives, including what counts as critical, major and minor here.</pre>
                 <td>Claude Code</td>
                 <td><code>.claude-plugin/skills/revmux/</code></td>
                 <td class="prose">
-                  <code>/plugin marketplace add umputun/revmux</code> then
-                  <code>/plugin install revmux@revmux</code>
+                  <code>claude plugin marketplace add umputun/revmux</code> then
+                  <code>claude plugin install revmux@revmux</code>
                 </td>
               </tr>
               <tr>
                 <td>Codex CLI</td>
                 <td><code>plugins/codex/skills/revmux/</code></td>
-                <td class="prose"><code>cp -r plugins/codex/skills/revmux ~/.codex/skills/revmux</code></td>
+                <td class="prose">
+                  <code>codex plugin marketplace add umputun/revmux</code> then
+                  <code>codex plugin add revmux@revmux</code>
+                </td>
+              </tr>
+              <tr>
+                <td>Antigravity CLI</td>
+                <td><code>.claude-plugin/skills/revmux/</code>, imported</td>
+                <td class="prose">
+                  <code>agy plugin install https://github.com/umputun/revmux</code>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -1268,7 +1498,10 @@ receives, including what counts as critical, major and minor here.</pre>
         <p>Both trees carry the same reference material and the same scripts:</p>
         <dl class="deflist">
           <dt>preflight.sh</dt>
-          <dd>check revmux plus the binaries a given profile and invocation need, <code>--lenses</code> included</dd>
+          <dd>
+            check revmux plus the binaries a given profile and invocation need, <code>--lenses</code>,
+            <code>--no-synthesis</code>, <code>--no-verify</code> and <code>--config-dir</code> included
+          </dd>
           <dt>task-state.sh</dt>
           <dd>
             resolve the tasks root from <code>revmux config</code> and report what a task holds: its
@@ -1276,7 +1509,7 @@ receives, including what counts as critical, major and minor here.</pre>
           </dd>
           <dt>launch-revmux.sh</dt>
           <dd>
-            run revmux with its TUI in a terminal overlay (agterm, tmux, Zellij, herdr, kitty, wezterm, cmux,
+            run revmux with its TUI in a terminal overlay (Rex, agterm, tmux, Zellij, herdr, kitty, wezterm, cmux,
             ghostty, iTerm2, Emacs vterm), returning the report on stdout and revmux's own exit code
           </dd>
           <dt>analyze-corpus.py</dt>
@@ -1287,7 +1520,9 @@ receives, including what counts as critical, major and minor here.</pre>
         </dl>
         <p>
           The launcher exists because an agent's shell has no tty, so the TUI never appears there. The overlay
-          is how a user watches a review happen; everything else about the run is identical. It forwards
+          is how a user watches a review happen; everything else about the run is identical. Asked for the web
+          view, the skill runs the review in the background and gives the user the address
+          <a href="#web"><code>revmux web</code></a> prints. The launcher forwards
           <code>PATH</code> into the overlay deliberately, since revmux spawns <code>claude</code> and
           <code>codex</code> itself and an overlay shell inherits an environment that predates the user's shell
           rc files. <code>ANTHROPIC_API_KEY</code> is not forwarded, since an <code>env KEY=VAL</code> prefix

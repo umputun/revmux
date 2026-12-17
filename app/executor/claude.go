@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
 	"strings"
 )
 
@@ -26,24 +27,49 @@ func NewClaude(runner CommandRunner, opts Opts) *Claude {
 // Run executes one request and reports what happened. A non-zero exit or an idle timeout comes back on
 // the Result, not as an error — whether that degrades the source is the pipeline's call.
 func (c *Claude) Run(ctx context.Context, req Request, sink EventSink) (Result, error) {
-	req.Prompt += ClaudeNarrationContract(req.Schema)
+	req.Prompt += NarrationContract(req.Schema)
 	spec := runSpec{
 		argv: c.args(req),
 		sink: sink,
 		parse: func(ctx context.Context, r io.Reader) Result {
 			return c.parseStream(ctx, r, sink)
 		},
+		env: promptCacheEnv(),
 	}
 	res, err := c.run(ctx, req, spec)
 	res.RequestedModel = req.Model
 	return res, err
 }
 
-// ClaudeNarrationContract asks the model to say what it is doing, and exists because --json-schema
+// promptCacheTTLVars are the variables through which a user picks claude's prompt cache TTL. Any one of
+// them set in revmux's own environment is that choice, and promptCacheEnv leaves it alone.
+var promptCacheTTLVars = []string{
+	"FORCE_PROMPT_CACHING_5M",
+	"CLAUDE_CODE_PROMPT_CACHE_TTL",
+	"CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL",
+	"ENABLE_PROMPT_CACHING_1H",
+	"ENABLE_PROMPT_CACHING_1H_BEDROCK",
+}
+
+// promptCacheEnv makes a claude agent write 5-minute prompt cache instead of the 1-hour cache a
+// subscription defaults to. A review agent re-reads its prefix seconds apart and exits within minutes, so
+// the hour is never used, and a 1-hour write costs 2x base input against 1.25x for a 5-minute one.
+// FORCE_PROMPT_CACHING_5M rather than CLAUDE_CODE_PROMPT_CACHE_TTL=5m because older CLIs read it too. It also
+// overrides the promptCacheTtl and subagentPromptCacheTtl settings keys, from any settings source.
+func promptCacheEnv() []string {
+	for _, name := range promptCacheTTLVars {
+		if _, ok := os.LookupEnv(name); ok {
+			return nil
+		}
+	}
+	return []string{"FORCE_PROMPT_CACHING_5M=1"}
+}
+
+// NarrationContract asks the model to say what it is doing, and exists because --json-schema
 // otherwise makes it silent: the schema forces every conclusion through a StructuredOutput tool call, so
 // text blocks come back all but empty. Only with a schema — a schema-less call writes prose already.
 // Exported for the same reason CodexOutputContract is: Run appends it after the prompt was archived.
-func ClaudeNarrationContract(schema json.RawMessage) string {
+func NarrationContract(schema json.RawMessage) string {
 	if len(schema) == 0 {
 		return ""
 	}
@@ -59,7 +85,15 @@ func ClaudeNarrationContract(schema json.RawMessage) string {
 		"- One line at a time, under a dozen words, and never a summary of what you already said.\n"
 }
 
-// args builds the invocation. --include-partial-messages is there for the idle watchdog rather than for
+// args builds the invocation. The three context-trimming flags — the --tools allowlist,
+// --strict-mcp-config with no --mcp-config, and an empty --setting-sources — cut what a reviewer
+// carries before it reads anything, and they reach only this child. The empty selection also skips
+// the project layer, so hooks in the reviewed checkout's .claude/settings.json do not run.
+// --tools is variadic, so it must be one argv element or a later positional is swallowed; it also
+// drops Edit and Write, which is why no --disallowedTools follows, and Task, so a reviewer cannot
+// fan out into subagents of its own.
+// The numbers and what the child stops inheriting are in .claude/rules/executor.md.
+// --include-partial-messages is there for the idle watchdog rather than for
 // anything revmux decodes: without it the whole StructuredOutput tool call arrives as one line written
 // after it is complete, so a large answer puts the stream past the idle timeout with the agent working —
 // measured killing synthesis twice at 120s while it merged 39 findings. The deltas are the only liveness
@@ -70,7 +104,8 @@ func (c *Claude) args(req Request) []string {
 		"--output-format", "stream-json",
 		"--verbose",
 		"--permission-mode", "auto",
-		"--disallowedTools", "Edit,Write",
+		"--tools=Bash,Read,Grep,Glob,WebFetch,WebSearch",
+		"--setting-sources", "",
 		"--disable-slash-commands",
 		"--no-session-persistence",
 		"--include-partial-messages",

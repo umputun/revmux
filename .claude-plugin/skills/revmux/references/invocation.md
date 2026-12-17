@@ -1,5 +1,11 @@
 # Invoking revmux — flags, profiles, timing and trust
 
+**Contents:** the shape of a call, preflight arguments, installing, a linked worktree, running in the
+background, relaying milestones, overlay mode (backends, overrides, auto-exit, recovering a report), exit
+codes, choosing a profile (with the word mapping), lenses, stages, filtering, where paths resolve,
+`.revmux/` as executable trust, a branch that edits its own review rules, config precedence, `revmux
+config`, `new`, `init`, `stats`, `cleanup`, `web`, environment, the flag list.
+
 ## The shape of a call
 
 ```
@@ -12,8 +18,54 @@ creates the round and reports the paths to fill; the review reads what was writt
 nothing. See `task-dir.md`.
 
 Four more subcommands take no round at all — `revmux config`, `revmux stats`, `revmux init` and
-`revmux cleanup`. Each prints JSON on stdout, runs no pipeline and exits before one exists; all four are
-covered below.
+`revmux cleanup`. Each prints JSON on stdout, runs no pipeline and exits before one exists. `revmux web`
+takes a round that exists, prints its address and keeps serving. All are covered below.
+
+## Preflight arguments
+
+Checks revmux plus every binary the invocation needs. Exits `1` naming what is missing.
+
+**Pass the profile that will actually run.** Which executors are needed comes from that profile's
+roster, and with no argument preflight checks the resolved *default* instead — so a run under a
+profile the default does not share a roster with is never checked at all, and degrades mid-review over
+a CLI that was missing the whole time. If the user named a profile in any form, resolve it to an exact
+name first — that is Step 3's rule, and nothing in it depends on the scope, so it can be applied here.
+A word passed through unresolved fails preflight as an unknown name. If he named none, run it bare and
+run it again once Step 3 has chosen one.
+
+**Pass `--lenses` when the run will use it.** That flag replaces the roster with one agent on the
+profile's own base runner, so the binaries needed are that base plus the stages, and none of the
+roster's own. Checked as an ordinary run, a `--lenses` invocation can pass preflight and then have its
+only finder fail to launch; checked the other way round, an ordinary run can be refused over a binary
+it never touches.
+
+**Pass `--no-synthesis` and `--no-verify` when the run will use them.** A stage the run turns off
+launches nothing, so its binary is not needed, and checking it refuses a review that would run.
+
+## Installing revmux
+
+If revmux is absent:
+
+```
+brew install umputun/apps/revmux                   # macOS
+go install github.com/umputun/revmux/app/revmux@latest
+git clone https://github.com/umputun/revmux.git && cd revmux && make install
+```
+
+## A linked worktree
+
+**In a linked worktree, tell the user what that means, once a session.** It is one when the two
+paths `git rev-parse --path-format=absolute --git-dir --git-common-dir` print differ. Then say two
+separate things:
+
+- **Only when the archive is inside it** — resolve the `paths.tasks_dir` from `revmux config`
+  (non-negotiable 6 flags included) with `realpath`, or its nearest existing parent with the missing
+  part appended while it does not exist yet: revmux keeps symlinks in that path and git resolves them.
+  It is inside when it equals `git rev-parse --show-toplevel` or starts with it plus `/`. Then say
+  this task's rounds, at that path, are deleted when the worktree is removed, and self mode loses them. Keeping the worktree, or reviewing
+  from the main checkout, is what keeps them. Offer no copy: it is a write outside this checkout.
+- **Always:** Git does not copy the other checkout's untracked `.revmux/` files into a new linked
+  worktree, so local config and prompt overrides may differ from the main checkout's.
 
 ## Run it in the background, and do not poll
 
@@ -39,6 +91,10 @@ Timeouts are configurable if a run is genuinely stuck rather than slow: `--idle-
 `2m`) kills and retries an agent that has produced no output for that long, and `--hard-timeout`
 (default `20m`) caps a single attempt. Raising them makes a stalled run take longer to fail, not more
 likely to succeed.
+An `agy` or `opencode` agent runs under `5m` unless `idle-timeout` is set: agy's thinking steps write
+nothing until they finish and were measured past two minutes on a high-effort model, and opencode,
+whose parts also arrive only once complete, gets the same value on that reasoning. Each such agent
+logs the value as `idle timeout: 5m0s`. Passing `--idle-timeout` sets every executor to that value.
 
 ## Relay the milestones while it runs
 
@@ -52,11 +108,11 @@ down to the milestones exactly rather than by matching words in prose.
 
 ```bash
 tail -n +1 -F <round_dir>/events.jsonl \
-  | grep -E --line-buffered '"kind":"(stage|agent_started|agent_done|agent_retried|agent_degraded|dropped|rate_limit)"'
+  | grep -E --line-buffered '"kind":"(stage|agent_started|agent_done|agent_retried|agent_degraded|dropped|rate_limit|run_canceled)"'
 ```
 
-Those seven kinds are the whole vocabulary worth passing on — a stage boundary, an agent starting or
-finishing, a retry, a degrade, what synthesis dropped, a rate limit. `agent_activity` and `agent_progress` are the model's own
+Those eight kinds are the whole vocabulary worth passing on — a stage boundary, an agent starting or
+finishing, a retry, a degrade, what synthesis dropped, a rate limit, a canceled run. `agent_activity` and `agent_progress` are the model's own
 prose and tool calls; they arrive continuously, and relaying them turns the feed into a firehose the
 user has to read to find the two lines that mattered.
 
@@ -92,7 +148,8 @@ revmux in a terminal overlay instead:
 scripts/launch-revmux.sh --task pr-123 --run 01-initial > findings.json
 ```
 
-It takes every revmux flag, forwards them unchanged, and returns the report on stdout with revmux's
+It takes every revmux flag except `--no-tui`, which the script rejects, forwards the rest unchanged, and
+returns the report on stdout with revmux's
 own exit code — so it is a drop-in substitute for the direct call, differing only in that the review
 is visible while it runs.
 
@@ -100,6 +157,7 @@ is visible while it runs.
 
 | backend | detected by | how it opens |
 |---|---|---|
+| rex | `$TERM_PROGRAM=rex` + `$REX_SESSION` + `$REX_BLOCK`; exits 3 without `rex` | 50/50 split right of the agent's block, no focus change |
 | agterm | `$AGTERM_SESSION_ID`, or one Git checkout match, plus `agtermctl` | floating panel at 80%, or a pane overlay in a split, blocking |
 | tmux window | `$TMUX` + `REVMUX_TMUX_WINDOW=1`, or agent-deck | server-owned window, survives a client drop |
 | tmux popup | `$TMUX` | `display-popup -E` at 90% |
@@ -114,6 +172,8 @@ is visible while it runs.
 
 Order matters where environments overlap: herdr is checked before kitty because herdr-in-kitty sets
 `KITTY_LISTEN_ON`, and cmux before ghostty because cmux can expose Ghostty's environment variables.
+Rex is checked before agterm because a Rex server started from an agterm shell passes `AGTERM_*` to
+its blocks.
 
 When Codex drops AGTERM variables or runs from a temporary worktree, the launcher queries the live
 tree and compares absolute Git common directories. It adopts the session and active pane only when
@@ -143,12 +203,19 @@ not the session happened to be split.
 
 ### Why the launcher forwards PATH
 
-revmux spawns `claude` and `codex` itself, and overlay backends start children from a server process
+revmux spawns `claude`, `codex`, `agy` and `opencode` itself, and overlay backends start children from a server process
 whose environment predates the user's shell rc files. Without forwarding, every agent degrades on a
 binary that is plainly installed and the run exits `2`.
 
-`HOME`, `XDG_CONFIG_HOME`, `CODEX_HOME` and `TMPDIR` are forwarded for the same reason — they decide
-where the CLIs and revmux look for configuration and auth.
+`HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_CONFIG`,
+`OPENCODE_CONFIG_DIR` and `TMPDIR` are forwarded for the same reason — they decide where the CLIs and
+revmux look for configuration and auth. The prompt cache TTL variables (`FORCE_PROMPT_CACHING_5M`,
+`CLAUDE_CODE_PROMPT_CACHE_TTL`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H`,
+`ENABLE_PROMPT_CACHING_1H_BEDROCK`) are forwarded too, so a TTL chosen in the calling shell holds on an
+overlay run as it does headless. A relative `OPENCODE_CONFIG` or `OPENCODE_CONFIG_DIR` is made
+absolute against the launch directory first, since the overlay shell may start somewhere else. opencode keeps the credentials `opencode auth login` stores under
+`XDG_DATA_HOME`; a provider key exported only in a shell rc file is not forwarded, so authenticate it
+with `opencode auth login` for overlay runs.
 
 `ANTHROPIC_API_KEY` is **not** forwarded. An `env KEY=VAL` prefix places the value in the process
 argv, where any `ps` on the machine can read it. revmux strips that variable from its children by
@@ -193,42 +260,45 @@ the `input/` across.
 
 | Code | Meaning |
 |---|---|
-| `3` | launcher failure — revmux never ran, or the overlay died before it finished |
+| `3` | launcher failure — the overlay failed to start or did not return revmux's exit code |
 | `127` | revmux not installed |
 
-`3` is the one to retry: no review happened. A launcher must never exit `0`, `1` or `2`, since a
+On `3`, check the round's archive before retrying: a completed report there is recovered (above), not
+re-run. `0`, `1` and `2` are only ever revmux's own, passed through: a launcher failure never uses them, since a
 caller is told not to re-run on `1`.
 
 **Exit `1` is success with findings. It is not a failure and must never be retried as one.** This is
 the most common way to misuse revmux: a caller treats nonzero as an error, discards a complete report,
 and re-runs a fifteen-minute review to get the same answer.
 
-Exit `2` covers: bad config, an unreadable prompt tree, an omitted `--run`, a round with no `input/` or
-an empty `scope.md`, a round that has already run, an unwritable run artifact, and the case where every
-source degraded. It also covers a delivered `SIGINT`/`SIGTERM`. On `2`, read stderr — the message names
-which of these it was.
+Exit `2` covers: an unknown word or flag on the command line, bad config, an unreadable prompt tree, an
+omitted `--run`, a round with no `input/` or an empty `scope.md`, a round that has already run, an
+unwritable run artifact, and the case where every source degraded. It also covers a delivered
+`SIGINT`/`SIGTERM`. On `2`, read stderr — the message names which of these it was.
 
 The subcommands use `2` for their own tool errors and can never exit `1`, since none of them produces a
 report: a `revmux stats --task` naming no task under the tasks root, a tasks root or task directory that
-will not read, and an unwritable `./.revmux/` under `revmux init`.
+will not read, and an unwritable `./.revmux/` under `revmux init`. `revmux web` exits `0` when it is
+interrupted too, since that is how a viewer normally ends.
 
 ## Choosing a profile
 
 | profile | roster | when |
 |---|---|---|
 | `comprehensive` | `bugs+impl`, `arch+quality`, `docs+tests` on claude, plus an adversarial codex peer | default; a real change with real risk |
+| `comprehensive-plus` | `comprehensive` plus a second adversarial peer on agy `gemini-4-neon:high` — five agents | a change worth a third vendor's adversarial read; needs claude, codex and agy |
 | `focused` | one `bugs` agent plus the codex peer | small or time-boxed change, correctness is the concern |
 | `final` | `bugs+impl` plus the codex peer, nothing below major reported | last look before merging |
 | `claude-only` | `bugs+impl`, `arch+quality`, `docs+tests`, `adversarial` — all on claude | codex is unavailable or unwanted |
 | `codex-only` | the same four splits on codex, synthesis and verify included — no claude anywhere | claude is unavailable or unwanted |
 | `grill-me` | `bugs+impl` and `architecture+quality`, each run once on claude and once on codex, every agent reading against the change | the user asked to be grilled; corroboration between two vendors on one lens pair is the point |
-| `expert` | two agents at the highest effort — codex `gpt-5.6-sol:xhigh` and claude `fable:xhigh` — each carrying all eight lenses, both stages on fable | a plan, or a change nobody wants to get wrong. Both agents read everything, so agreement between them is real corroboration rather than two halves of one review |
+| `expert` | two agents at xhigh — codex `gpt-6.3-astra:xhigh` and claude `fable:xhigh` — each carrying all eight lenses, both stages on fable | a plan, or a change nobody wants to get wrong. Both agents read everything, so agreement between them is real corroboration rather than two halves of one review |
 | `triage` | `facts` (grounding + precedent), `thesis`, `antithesis` on claude, plus `cost` on codex | the subject is a filed item rather than a diff — an issue, a proposal, a discussion |
 
 `--profile <name>`. The default is `comprehensive` and is itself a config knob.
 
-`triage` is the one shipped profile that needs flags beside it: `--no-synthesis`, because every argument
-a panel produces is single-source and the drop rule eats them, and `--verify-group-by source`, so each
+`triage` is the one shipped profile that needs flags beside it: `--no-synthesis`, because synthesis
+boosts confidence where panelists told to disagree happen to agree, and `--verify-group-by source`, so each
 panelist's case is verified apart from the case answering it. `references/triage.md` is the procedure.
 
 `expert` needs no extra flags, and **is never selected on the caller's own judgment**. Two agents at
@@ -240,6 +310,30 @@ What its body does differently is only calibration: the severity bar rates what 
 is built and run as written rather than what goes wrong at runtime, and the what-not-to-report block
 distinguishes reviewing a change from reviewing a proposal. Every profile reviews whatever `scope.md`
 points at, a plan included; `expert` is the one whose wording does not assume a diff.
+
+### Mapping the user's words to a profile
+
+**A profile word is not a profile name.** Map whatever the user said onto the profiles `revmux config`
+reports, matching the name first and the `description` second. revmux rejects an unknown `--profile` at
+load and never guesses, so resolving is this skill's job — passing his word through unresolved just
+fails the run.
+
+| the user says | profile |
+|---|---|
+| full, everything, deep, thorough, the works | `comprehensive` |
+| comprehensive plus, with agy, add agy, three vendors | `comprehensive-plus` |
+| short, quick, fast, light, small, time-boxed | `focused` |
+| last, pre-merge, before merge, strict | `final` |
+| claude only, no codex, skip codex | `claude-only` |
+| codex only, no claude, codex alone | `codex-only` |
+| grill me, tear it apart, be brutal, no mercy, adversarial | `grill-me` |
+| expert, best models, highest effort, spare no expense, use astra and fable | `expert` — and only on words like these, never inferred from the subject |
+| triage this, is this worth doing, should we accept this, should I close this | `triage`, and the subject is a filed item rather than a diff — `references/triage.md`, which owns the flags it needs |
+
+Examples, not the list. Match on intent — breadth wants `comprehensive`, speed wants `focused`, a merge
+gate wants `final` — and read the resolved catalog rather than this table, since a user with his own
+profiles has names it does not carry. Name the profile picked and the word it came from. Ask only when
+two are genuinely close, as "quick, before I merge" is between `focused` and `final`.
 
 ## Lenses
 
@@ -283,8 +377,8 @@ with each lens's own one-line description.
 
 1. **find** — the roster runs in parallel, staggered. Each agent returns structured findings.
 2. **synthesize** — one model call. Merges every source, dedupes on `(file, line ±2)`, boosts
-   confidence where distinct sources corroborate, splits out open questions and pre-existing issues,
-   drops weak singletons.
+   confidence where distinct sources corroborate, splits out open questions and pre-existing issues.
+   It drops nothing: a single-source, low-confidence finding still reaches verify.
 3. **verify** — parallel agents grouped by directory, each seeing only its own group so it cannot
    anchor on a neighbour. Every finding comes back with a verdict. `--verify-group-by source` keys the
    groups by the agent that raised the finding instead, and skips the merge that folds thin directories
@@ -303,8 +397,8 @@ the review quality is not comparable.
 
 `--min-confidence=<n>` drops findings below that confidence. It filters **once, before anything
 renders**, so the report, the findings browser and the exit code all agree — a finding the exit code
-says is absent is never listed anywhere. Open questions, pre-existing and immaterial findings pass
-through untouched.
+says is absent is never listed anywhere. Open questions, pre-existing, immaterial and rejected findings
+pass through untouched.
 
 `70` is a reasonable floor for "only show me things worth acting on". `0` (the default) shows
 everything that survived verification.
@@ -351,6 +445,62 @@ revmux --task pr-123 \
 ```
 
 This is worth doing unprompted for any review of code from an untrusted author.
+
+## A branch that edits its own review rules
+
+The project layer is the process working directory's `.revmux/`, so a branch that edits its
+`profile.md`, a lens, a stage or `config` is reviewed under the rules it proposes, and so is every later
+round while it still carries the edit. A review of the session's own branch or working tree therefore
+runs these steps after Step 1 resolves the scope (git only) and before preflight, on every round. A
+fetched pull request skips them: `pr.md` already runs it from outside its tree.
+
+0. **An explicit `--config-dir`.** Resolve it against the original checkout when relative. One inside
+   the reviewed checkout loads the branch's own text as the user layer whatever `.revmux/` holds: stop
+   and ask the user.
+1. **The binary, before any revmux call.** When `realpath "$(command -v revmux)"` is under a path
+   `git worktree list --porcelain` reports, it is a build of this repository and may carry the
+   branch's embedded prompts. Ask the user which binary to trust, then put its directory first on
+   `PATH` for everything below, both launch forms included.
+2. **The trust anchor `M`**, a full hash. The branch decides first, the scope second:
+   - on a feature branch, always `git merge-base <base-branch> HEAD`, whatever the scope, so a branch
+     that committed a profile edit and then asks for a review of its uncommitted code is still judged
+     by the base's profile
+   - on the base branch, a committed range: the range's start; the merge-base there is `HEAD`, which
+     would let the reviewed commit supply its own rules
+   - on the base branch, uncommitted work: `HEAD`
+
+   A re-review in the same session keeps the first round's `M` whenever the new one would be later.
+3. **The check.**
+   - `git diff --quiet <M> -- .revmux ':(exclude).revmux/tasks'`: `0` unchanged, `1` changed, anything
+     else stops the review.
+   - A working-tree scope also runs `git ls-files --others --exclude-standard -- .revmux
+     ':(exclude).revmux/tasks'`, and any output counts as changed, an unrelated local override
+     included. Say so in one line: an override meant to stay belongs in `.gitignore` or
+     `~/.config/revmux`.
+   - Unchanged: the normal flow, local overrides included. Steps 4-8 do not apply.
+4. **The base checkout.** `mktemp -d /tmp/revmux-base-XXXXXX` prints its path, `<wt>` below; write
+   it literally into every later command, since a shell variable does not survive between calls.
+   Then `git worktree add --detach <wt> <M>`. A failure stops the review after `rmdir <wt>`: there is
+   no fallback to generic rules. A base with no `.revmux/` is simply a checkout without one.
+5. **Roots.** Pass the `--config-dir` from step 0 to every call, the lookup below included. The
+   tasks root is an explicit
+   `--tasks-dir` already in use, resolved against the original checkout when relative; otherwise the
+   `tasks-dir` knob's `value` from `revmux config` run in `<wt>`, joined to the original checkout's
+   toplevel when relative. Never `paths.tasks_dir` there: it is absolute against `<wt>`, which is
+   deleted. The root the task's first round used stays the task's for the rest of the session, in both
+   directions, so the task match never starts a second history. Every call from here on carries
+   `--tasks-dir`, except `preflight.sh`, which takes only `--config-dir`.
+6. **Every revmux call runs from `<wt>`**: preflight, the task match, Step 2's `revmux new` and
+   `task-state.sh`, and the launch, which adds `--workdir <toplevel>`. Git reads stay in the original
+   checkout. The overlay launcher finds the session from `<wt>`, since it shares the repository.
+   A subagent does not inherit this session's `PATH` change: Step 2's brief names the binary
+   directory from step 1 whenever one was chosen, isolated round or not.
+7. **No profile offer.** Step 0.5 is skipped: an absent profile in `<wt>` is this round's baseline, and
+   the change may be the one adding it.
+8. **Cleanup.** `git worktree remove <wt>` on every exit once it exists: after the launch's
+   completion notification, never while it runs, and right away on any path that ends the round
+   without a launch. A retry of the same round repeats steps 4-6 with the same `M` and tasks root.
+   Report a failed removal with its path.
 
 ## Config precedence
 
@@ -404,7 +554,8 @@ That last one distinguishes a deliberate setting from a default, which `--help` 
 `rounds` lists the rounds that ran to completion, so neither a round prepared but not yet reviewed nor
 one whose review never finished is in it — both are still open under their own name, the interrupted
 one only while its review left nothing behind.
-`scripts/task-state.sh <task-id>` reports those, with each round's `input/` state.
+`scripts/task-state.sh [--tasks-dir <dir>] [--config-dir <dir>] <task-id>` reports those, with each
+round's `input/` state.
 A task whose `task.md` will not parse is still listed, with `meta_error` saying why its anchors are
 empty; fix the file rather than minting a second id for the same subject.
 
@@ -495,7 +646,7 @@ lists every agent, every lens and every stage, and `totals` carries those same t
 than the empty ones above.
 
 **Per agent** — `raised` is what it put on the table in `stages/1-found.json`; `survived` is what was
-still there in the round's last stage snapshot, counted across all four of that report's arrays;
+still there in the round's last stage snapshot, counted across its four survivor arrays (`rejected` is not one);
 `corroborated` is the survived subset another agent independently reached. These are exact: revmux
 stamps `sources` from the process that emitted the finding, so no model supplied them.
 
@@ -564,19 +715,70 @@ check has passed it loses that round. Don't run cleanup against a task a review 
 What to remove is decided from `revmux stats`. There is no age threshold, no size cap and no all-tasks
 form: the decision is the user's, one task per call.
 
+## `revmux web` — one round as a local web page
+
+```bash
+revmux web --task pr-123 --run 01-initial --tasks-dir /repo/.revmux/tasks
+```
+
+```json
+{"url": "http://127.0.0.1:53127/K7Q2M5XJ4TWN6RBZC3HVDYPA5E/"}
+```
+
+Shows what each agent is doing, the log, the round's inputs, and the findings once the report is in. An open
+page follows a running review by itself, and a finished round opens the same way.
+
+- **It keeps serving after it prints the address**, so run it in the background and read the address from its
+  output. It is a process of its own: stopping it never touches the review.
+- **It must name the round the review uses**: the same `--task` and `--run`, the tasks root as an absolute
+  path, and the same `--config-dir` when the session passes one. `revmux new` has to have created the round;
+  the review may start after the viewer.
+- **The address is private to the user.** It carries a random key and answers on this machine alone. Do not
+  write it to a shared temp file, a ticket or a commit.
+- **The link stops working `--web-idle` after the review ended or a page last asked for an update**, whichever
+  is later, `5m` by default. An open page keeps asking, so it stays up. Before the review starts the limit is
+  ten minutes instead. The same command opens the round again, at a new address.
+- It exits `0` when its time is up and when it is interrupted, and `2` with nothing on stdout when it could
+  not start: an unknown task or round, or a `--web-idle` of zero or less.
+
+The page only reads. It cannot stop or change a review.
+
 ## Environment
 
-revmux drives the model CLIs as subprocesses, so both must already be installed and authenticated:
+revmux drives the model CLIs as subprocesses, so each one a run names must already be installed and
+authenticated:
 
 - `claude` — every lens agent and both model stages run on it by default
 - `codex` — needed when a profile, a roster entry or a stage names it in its `model:`. `claude-only`
-  needs claude alone and `codex-only` needs codex alone; the other six shipped profiles need both.
-  `preflight.sh <profile>` answers it for the profile that will actually run
+  needs claude alone, `codex-only` needs codex alone and `comprehensive-plus` needs agy as well; the
+  other six shipped profiles need both. `preflight.sh <profile>` answers it for the profile that will
+  actually run
+- `agy` — needed when a profile, a roster entry or a stage names it; of the shipped profiles only
+  `comprehensive-plus` does
+- `opencode` — v2 only; needed when a profile, a roster entry or a stage names it, and no shipped
+  profile does. It fronts any provider opencode is authenticated for, so a local profile puts a model
+  such as deepseek beside the claude agents with
+  `model: opencode/openrouter/deepseek/deepseek-v4-flash:high` — everything after the first slash is
+  opencode's own `provider/model`, and the effort becomes its variant, `#high`. List the models with
+  `OPENCODE_CONFIG_PROJECT_DISABLE=1 OPENCODE_DISABLE_PROJECT_CONFIG=1 opencode models --standalone`,
+  run from the trusted launch directory and never inside a PR checkout, since `models` loads the
+  project config of the directory it runs in. Variants are per model, an unavailable one fails every
+  attempt and a model with no variants refuses any; an effort on a bare `opencode`, written or
+  inherited, is not applied. So drop the effort from a mixed profile's `model:` and put it on the
+  agents and stages that need it. A colon in that id (`ollama/qwen3:8b`, an OpenRouter `:free`) stays
+  part of the model unless an effort word follows it
 
 `ANTHROPIC_API_KEY` is stripped from the child environment by default so `claude` uses interactive
-subscription auth; `--preserve-anthropic-api-key` passes it through for key-based auth. `CLAUDECODE`
+subscription auth; `--preserve-anthropic-api-key` passes it through for key-based auth. It is stripped
+for `opencode` too, so a headless `opencode/anthropic/…` keyed by it needs `opencode auth login` or that
+flag, which hands the key to the claude agents as well. `CLAUDECODE`
 is always stripped — a `claude` child refuses to start when it believes it is a nested session, which
-is exactly the situation when an agent invokes revmux.
+is exactly the situation when an agent invokes revmux. `claude` agents get `FORCE_PROMPT_CACHING_5M=1`,
+so they write 5-minute prompt cache instead of the 1-hour subscription default, which costs more per write
+and outlives the agent. It overrides the `promptCacheTtl` and `subagentPromptCacheTtl` settings keys from
+any settings source. revmux sets it only when none of `FORCE_PROMPT_CACHING_5M`,
+`CLAUDE_CODE_PROMPT_CACHE_TTL`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H` and
+`ENABLE_PROMPT_CACHING_1H_BEDROCK` is already in its own environment, so one of those is the opt-out.
 
 `claude` runs with `--strict-mcp-config`, so a review boots no MCP servers even when the workdir sits
 inside a project that configures them; `--preserve-mcp` turns that off.
@@ -608,14 +810,16 @@ These also read from the config file, under the same name as the flag:
 
 | Flag | Config key | Default | Description |
 |---|---|---|---|
-| `--idle-timeout=<d>` | `idle-timeout` | `2m` | kill and retry an agent after this long with no output |
+| `--idle-timeout=<d>` | `idle-timeout` | `2m` | kill and retry an agent after this long with no output; `5m` for an agy or opencode agent when unset |
 | `--hard-timeout=<d>` | `hard-timeout` | `20m` | kill an agent after this long, per attempt |
 | `--stagger-delay=<d>` | `stagger-delay` | `30s` | how long to wait for the first agent before releasing the rest |
-| `--max-parallel=<n>` | `max-parallel` | `4` | how many agents run at once |
+| `--max-parallel=<n>` | `max-parallel` | `6` | how many agents run at once |
 | `--verify-groups=<n>` | `verify-groups` | `6` | cap on the number of verifier groups |
 | `--verify-group-by=<k>` | `verify-group-by` | `dir` | key verifier groups by directory or by the agent that raised the finding (`source`) |
 | `--tasks-dir=<dir>` | `tasks-dir` | `./.revmux/tasks` | root directory holding task directories |
 | `--auto-exit=<d>` | `auto-exit` | `0s` | close the TUI this long after the report arrives; `0` waits for the reader to quit with `q` or `ctrl+c` |
+| `--web-idle=<d>` | `web-idle` | `5m` | stop the web viewer this long after the review ended with no page open; zero or less is refused |
+| `--codex-sandbox=<mode>` | `codex-sandbox` | `read-only` | sandbox codex agents run their commands under: `read-only`, `workspace-write` or `danger-full-access`. `danger-full-access` is for a container that is itself the isolation boundary, where codex's own bubblewrap sandbox cannot start |
 | `--profile=<name>` | `profile` | `comprehensive` | profile naming the roster to run |
 
 `--task` and `--run` are not config keys: a config file naming the round to write would make the same

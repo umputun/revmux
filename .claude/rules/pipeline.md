@@ -79,11 +79,15 @@ A merged id that is not an input is a **hard error**, never a skip: it means the
 dropping it quietly yields a finding credited with fewer sources than it earned.
 
 **An input id claimed by two outputs is a hard error too, for the mirror-image reason.**
-The schema binds each input finding to **at most** one output, across all three lists taken together —
-at most rather than exactly, because the drop rule below legitimately leaves a weak singleton in none —
+The schema binds each input finding to **at most** one output, across all three lists taken together,
 so `synthesizer.parse` threads one claimed set through `findings`, `open_questions` and `pre_existing`,
 not one per list.
-An unclaimed input is therefore never an error; only a twice-claimed one is.
+At most rather than exactly because the schema is embedded and outlives the prompt: an overridden
+`synthesis.md` written before the drop rule went, `revmux init` output included, still drops, and an
+exactly-one schema would contradict it.
+An unclaimed input is therefore never an error, whether the shipped prompt was ignored or an override
+dropped it by design, and failing the stage over it would throw away every finding the model did keep.
+`EventDropped` reports it instead, as below.
 A reuse means one finder's work became two report entries, possibly a finding and a pre-existing issue
 at once, contradicting each other about the same code.
 Renaming the duplicate would keep both and invent an id for the second that no finder ever emitted,
@@ -99,7 +103,7 @@ Pass the real roster into the synthesis prompt as data rather than letting the m
 from the findings themselves.
 `{{SOURCES}}` must state which agents ran, which degraded, and which emitted each finding.
 
-### Confidence and drop rules
+### Confidence and merge rules
 
 Implemented in `prompts/synthesis.md`, not in Go.
 Synthesis is a full model stage: deciding that two differently-worded findings describe one issue is semantic work,
@@ -108,42 +112,66 @@ and matching on file and line in Go would both merge unrelated findings and spli
 - dedupe on `(file, line ±2)` with similar descriptions
 - boost: `min(99, max_conf + 10*(N-1))` over distinct sources
 - severity: max across sources
-- drop: single-source, confidence below 80, no corroboration — **never a critical or a major**
-- open questions and pre-existing issues are split out **first** and are never boosted, dropped, or verified for fixing
+- drop: **nothing** — a single-source, low-confidence, uncorroborated finding goes to the verifier like any other
+- open questions and pre-existing issues are split out **first** and are never boosted or verified for fixing
 
-**What the drop rule removes is announced, because nothing else can see it.** `synthesizer.unclaimed`
+**Synthesis drops nothing, because low confidence calls for verification, not suppression.**
+The finder schema scores confidence by how far the finder traced the failure: 60 is "the code says what
+I claim", 85 is "traced from an input to the failure".
+A cut in that range discards findings whose missing step is what verify exists to check, and synthesis
+has no code access to tell a vague finding from one with a single unchecked fact.
+Corroboration raises confidence; its absence is not evidence against a defect, since one reviewer looking
+in the right place is the normal case for the worst bugs.
+A near miss and a loss back this: a real major at confidence 75 that met every condition of a
+single-source confidence cut and survived only because the model ignored the rule, and a minor at 50 that
+was dropped, refiled by a later round and confirmed by verify (discussion #48).
+Dropping was only ever a cost optimization, and the cost is bounded: thin directories are pooled and
+`--verify-groups` caps the group count, so kept singletons lengthen verifier prompts more than they add
+processes.
+
+**What synthesis drops anyway is announced, because nothing else can see it.** `synthesizer.unclaimed`
 returns every input id no output claimed — `attribute` already errors on a second claim, so the set is
-exact — and `run` emits it as `EventDropped` carrying the findings themselves. Measured over one archived
-corpus synthesis removed 58 findings where verify removed 2, three of them critical, and the only way to
-learn that was to hand-diff two stage snapshots. `parse` returns the list rather than emitting it, so the
-stage's parsing stays testable without an event channel.
-
-**Severity exempts a finding from the drop rule, and only the drop rule.**
-A single source is not evidence against a serious defect: one reviewer looking in the right place is
-the normal case for the worst bugs, and corroboration is a boost rather than a gate.
-Measured over the first seven rounds, four majors met all three drop conditions and one met them
-exactly — single source, confidence 75, nothing corroborating — and survived only because the model
-declined to apply the rule it was given.
-A critical or major that would be dropped is kept and routed to the verifier instead, the same escape
-hatch a degraded run uses.
-
-**Degraded runs do not drop.**
-With a source dead, corroboration is rarer, so the drop rule starts eating findings the missing source would have confirmed.
-The gate is prompt text like every other rule in this section: `{{SOURCES}}` states which agents degraded,
-and `prompts/synthesis.md` instructs the model to keep every would-be-drop and route it to the verifier
-when that list is non-empty. It is not a Go branch, and `SourceStatus.Degraded()` is not what enforces it.
-The verifier is the authority anyway; dropping is only a cost optimization.
+exact — and `run` emits it as `EventDropped` carrying the findings themselves. Those findings never reach
+verify, so the event is the only record of a model departing from the shipped prompt, or of an overridden
+`synthesis.md` that still drops by design. `parse` returns the list
+rather than emitting it, so the stage's parsing stays testable without an event channel.
 
 ### Degrade policy
 
-Stall or crash → kill → retry **once** → second failure marks the source `degraded` and the pipeline **continues**.
+Stall or crash → kill → wait → retry **once** → second failure marks the source `degraded` and the pipeline **continues**.
 Never abort the whole run because one agent died — one flaky agent would waste every other agent's work and tokens.
+
+**The wait is what makes the retry a second chance rather than a second copy of the first.**
+`finder.retryPause` sleeps `Config.RetryDelay` plus a jitter of up to that again before relaunching, on the
+Clock, so a transient condition has time to clear and agents that failed together do not relaunch in
+lockstep into the same collision — a colliding `codex exec` launch is the reported instance of both.
+It is one interval and not a curve because `maxAttempts` allows exactly one retry.
+**It runs before `EventAgentRetried` is emitted**, because `app/archive` counts those entries as this
+agent's retries — `agentStats.Retries` in `app/archive/stats.go`, read from `events.jsonl` and from
+nowhere else, since no stage snapshot records a relaunch — so a cancellation during the wait must degrade
+the source without recording a retry that never relaunched.
+The delay is injected rather than constant so the retry path is testable without waiting one out, and
+non-positive means relaunch at once — the same convention the stagger reads its timeout under.
+Synthesis retries without one; see below.
+
+**A source whose sandbox refused everything degrades without the retry.**
+`finder.runAgent` checks `Result.SandboxRefused` after the findings parse and before `EventFindings` and
+`EventAgentDone`, so the event stream and the report's count agree.
+It applies only to an empty answer: findings are evidence the agent read something.
+It is not a fault, because a relaunch meets the same sandbox.
+Synthesis and verify do not check it.
 
 **Every source degrading is the one exception.** A run with zero reporting sources has no review to report,
 so it is a tool error and exits `2`, not a clean report with an empty findings list.
 See `.claude/rules/config.md` on exit codes.
 
 **Synthesis retries once and then fails the run — it is the one stage with no degrade path, deliberately.**
+Its relaunch is immediate, and that is a scope decision rather than an impossibility.
+Synthesis can collide the same way: the collision is host-wide — another `codex exec` from any caller,
+a second revmux instance — and `codex-only` runs synthesis on codex like everything else in it.
+What is missing is evidence: the reported failure is the find stage's, where a roster launches together,
+and a wait added to the one call whose second failure exits `2` would be added on a hunch.
+Whether synthesis wants one is its own question, on its own evidence.
 It is a single call standing between every finder's completed work and the report, so `synthesizer.dispatch`
 gives it the same one-launch-plus-one-retry the find stage gives an agent: a transient `529` must not
 discard a find stage that already ran for minutes.
@@ -158,11 +186,26 @@ merged one is the failure mode this whole section exists to prevent.
 Find already paid for the findings and synthesis already merged them, so a dead, unparseable or empty
 verifier returns its group `unverified` — the same honest value `--no-verify` produces — and emits
 `EventAgentDegraded` naming the group. A verdict outside the enum is treated as unverified too, since the
-codex path has no `--json-schema` to enforce the vocabulary.
+codex and opencode paths have no `--json-schema` to enforce the vocabulary.
 The one thing that does fail the stage is a prompt tree that will not compose: every group would hit it
 identically, and `.claude/rules/prompts.md` requires an unresolved variable to be loud.
 `verifyGroup` therefore carries its composed prompt, so every group is composed before any is dispatched
 and that config error surfaces in one place.
+
+**The first event of every run is `EventResolved`, carrying a `Launch`** — the round, the profile and stage
+prompts with the layer that won each, the roster, and every roster lens a disk layer supplied.
+It is emitted before find so `events.jsonl` keeps the launch provenance when the manifest, where
+`.prompts[].layer` lives, stays empty. A stage's runner comes from `Profile.Stage`, not from the
+prompt's origin, since a profile can move a stage to another binary while its prompt stays embedded.
+The payload is data and carries no layout; `ui.DisplayRoots.Items` is the one formatter both renderers use.
+
+**A canceled run is not a degraded one, so `Pipeline.Run` checks the context itself after every stage.**
+Neither stage result can say a run was stopped: find succeeds when one source finished before the cancel,
+and verify absorbs one as groups left unverified, so a report built from either reads as complete.
+`Pipeline.canceled` runs after each stage returns and before its error is read, emits `EventRunCanceled`
+naming that stage with `context.Cause` as the text — the signal, for a run `package main` started — and
+fails the run, so no later stage starts on the dead context.
+Every stage snapshot written before the cancel stays in the archive, and the claim marker stays empty.
 
 Every degraded source must be loud in three places or it is effectively hidden:
 
@@ -227,17 +270,25 @@ Name the primitive for what it does: `acquire` takes a slot, `release` gives it 
 ### Token accounting
 
 The claude `result` event carries per-model `usage`, so per-agent totals cost nothing to collect.
-Record tokens per agent and summed per run, and stop there —
+Record tokens per agent, per stage and summed per run, and stop there —
 revmux reports what was spent, it does not model or optimize it.
+A stage's count comes from the stage that spent it: synthesis from `dispatch`'s sum across attempts, verify from `verifier.tokens` across every group, failed ones included.
+It is never derived by subtracting one cumulative total from another.
+find's count is its agents' sum, so the stage entries add up to the run total exactly.
 
 ### Event channel
 
 The pipeline is headless and knows nothing about terminals.
 `Events()` returns one buffered channel with **exactly one reader**: the active renderer,
-either `app/progress.go` or `app/ui`, never both.
+either `app/revmux/progress.go` or `app/ui`, never both.
+When the terminal shows a progress bar, that reader is the bar's tee in `app/revmux/termbar.go`, which
+forwards every event to the renderer in order. It is one goroutine in front of the renderer, not a
+second subscriber, and with no bar the renderer reads `Events()` directly.
 
 - A blocked renderer must never stall the pipeline. Buffer, and drop or coalesce rather than block.
 - Every new `EventKind` needs a case in **both** renderers, or it is invisible in one of them.
+  The web page is a third place that needs one: it reads `events.jsonl` rather than this channel, in
+  `app/web/run.go`.
 - Events carry the agent name so the TUI can route them without inferring anything.
 - Executor activity reaches the channel through a small unexported adapter satisfying `executor.EventSink`.
   Do not make `Pipeline` itself satisfy that interface — it forces an exported method whose only

@@ -65,8 +65,10 @@ type Event struct {
 // deliberately absent: they travel on Request, since one instance serves roster entries that differ. A
 // zero IdleTimeout or HardTimeout disables that watchdog, so the composition root sets both.
 type Opts struct {
-	IdleTimeout    time.Duration
-	HardTimeout    time.Duration
+	IdleTimeout time.Duration
+	HardTimeout time.Duration
+	// CodexSandbox selects the codex --sandbox policy; empty means read-only.
+	CodexSandbox   string
 	WorkDir        string
 	PreserveAPIKey bool
 	PreserveMCP    bool
@@ -103,6 +105,9 @@ type Result struct {
 	ActualModel      string
 	Tokens           int
 	TTFTMs           int
+	// SandboxRefused means codex logged no command start and a tool output contained the macOS sandbox
+	// refusal. Codex alone sets it.
+	SandboxRefused bool
 }
 
 // NewRunner returns the production CommandRunner backed by os/exec.

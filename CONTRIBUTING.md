@@ -6,7 +6,7 @@ Thank you for your interest in contributing!
 
 ### First-time contributors
 
-If this is your first PR to revmux, please **open an issue first** describing what you plan to build and why. Wait for maintainer approval before writing code. The issue has to answer why: state the problem you actually hit and what does not work for you today. An issue that only specifies the proposed behavior, flag names, or defaults does not answer it, and neither does one written after the code. This saves everyone's time, some ideas may not fit the project's direction, and it is better to find out early than after investing effort into a PR.
+If this is your first PR to revmux, please **start a discussion in [Ideas](https://github.com/umputun/revmux/discussions/categories/ideas) first** for a feature, or open an issue for a bug, describing what you plan to build and why. Wait for maintainer approval before writing code. It has to answer why: state the problem you actually hit and what does not work for you today. A post that only specifies the proposed behavior, flag names, or defaults does not answer it, and neither does one written after the code. This saves everyone's time, some ideas may not fit the project's direction, and it is better to find out early than after investing effort into a PR.
 
 ### Check existing functionality
 

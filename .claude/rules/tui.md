@@ -53,8 +53,10 @@ expecting to watch the run — that check would silently disable the TUI in one 
 That same tty handle is the program's **input** as well as its output: pass it to both `tea.WithInput` and
 `tea.WithOutput`. Leaving input at bubbletea's `os.Stdin` default makes the key bindings work only when
 stdin happens to be a terminal, which is not safe for a binary whose caller is a model, and it is unrelated
-to the condition the gate actually tests. `package main` opens it, hands it over, and closes it after the
-program returns.
+to the condition the gate actually tests. `package main` opens it and hands it over.
+It never closes it: bubbletea's initial size check reads the descriptor from a goroutine `Wait` cannot join,
+so a close after `Wait` races that read, and the process exits with the file instead.
+The terminal progress bar writes its escapes to the same handle while the program runs.
 
 `--no-tui` and a non-openable tty both fall back to the plain stderr renderer over the same event channel.
 
@@ -79,6 +81,15 @@ cover both.
   unreachable, and only on a run with enough panes to get that far. One character always: a two-digit
   token costs a column on every tab and reads as two numbers beside a name that may end in one.
   It is deliberately compact: tool calls, state transitions and findings emitted, one line each, agent-prefixed and colored.
+  The text is painted in the agent's color too, not only the prefix, so a wrapped entry stays attributable
+  on its continuation rows and one agent can be followed through the interleaving without reading names.
+  It is opened and closed on every row, since `ansi.Wrap` leaves a sequence open across the rows it
+  produces and a continuation row at the top of a scrolled pane reaches the screen alone, which is the
+  same fix `findings.rowLines` applies to a wrapped title.
+  A code span inside painted text is underlined rather than cyan: cyan is the first roster color in
+  every shipped profile, so a cyan span vanishes into the agent that writes the most of them. A row
+  ending inside a span, code or emphasis, closes its attribute and the next row re-opens it.
+  The paint is skipped on an Ascii profile, so a terminal reporting no color sees what it saw before.
   The color arrives on the agent's spec — `color` front matter, or a palette entry by roster position when
   it is omitted (`.claude/rules/prompts.md`). This package never picks one, or the plain `--no-tui`
   renderer would color the same agent differently.
@@ -118,7 +129,7 @@ cover both.
   **There is one `Wrap`, in `app/ui`, and there were three.** Separate copies in the log, the browser
   and the plain renderer had already diverged — two measured display width and one counted runes, so
   the same text broke differently depending on which pane it landed in. It stays the one line-breaker
-  for every caller on the inline path, and it is exported because `app/progress.go` lives in
+  for every caller on the inline path, and it is exported because `app/revmux/progress.go` lives in
   `package main`.
   It walks runes, never bytes: trimming a byte at a time while measuring display cells exits inside a
   multi-byte rune, and since markdown rendering runs first the text also carries ANSI, so a byte cut
@@ -203,8 +214,8 @@ cover both.
   total alone plus the hint is 59, and the input viewer adds 28 more to both.
   The hint goes at the third rung, so below roughly 59 columns in review mode the header carries run state
   only. The completion notice that replaces it sits outside the ladder entirely.
-  **The count is rebuilt from the final report, not left as the last event's.** Verify moves rejected
-  findings into `Immaterial` and `PreExisting` and `--min-confidence` filters, both without emitting a
+  **The count is rebuilt from the final report, not left as the last event's.** Verify moves findings
+  out of `Findings` into `Rejected`, `Immaterial` and `PreExisting`, and `--min-confidence` filters, both without emitting a
   findings event, so a header fed only by events names severities the browser below it does not list.
   **Its color is the worst severity in it, never a fixed accent** — red on any critical, yellow on any
   major, green only when nothing above minor was found. Green is what a reader takes as a verdict on the
@@ -338,10 +349,18 @@ cover both.
 ### Events
 
 - Events carry the agent name; route on that, never infer an owner from message content.
-- A new `EventKind` needs a case here **and** in the plain renderer, or it is invisible in one of them.
+- A new `EventKind` needs a case here, in the plain renderer **and** in `app/web/run.go`, or it is invisible
+  in one of them.
 - The model must tolerate events for an agent it has not seen yet and events arriving after an agent finished.
   Ordering across concurrent agents is not guaranteed.
 - Never block on the event channel inside `Update` — a slow render must not stall the pipeline.
+- **The run's first event, `resolved`, opens the combined log as the launch block**, laid out by
+  `DisplayRoots.Items` — the formatter the plain renderer uses too, so both get the same rows and columns.
+  Here its rows carry no agent column and no stage band, and they are wrapped rather than left to the pane
+  clip: a path cut at its filename cannot be scrolled to, and the filename is the part that says which file
+  won. The plain renderer is the one exception to the wrap rule above and prints them unwrapped, so a path
+  on stderr stays copyable and the terminal soft-wraps it.
+  The roots come from `package main` through `ModelConfig.Roots`, since this package reads neither cwd nor home.
 - **Elapsed time is measured between event timestamps, so this package takes no clock.**
   `Event.At` is stamped by the pipeline off the injected clock. Reading a clock here would be OS work by
   the definition above, and it would make the displayed elapsed disagree with the timings the archive
