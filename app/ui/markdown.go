@@ -37,8 +37,6 @@ func heading(level int, text string) string {
 // not handled: every caller left here holds a single line. A document goes to mdRenderer instead.
 func markdown(s string) string { return plainInline.render(s) }
 
-// plainInline is the rendering markdown applies, shared with the agent pane, which closes its wrapped
-// rows with it.
 var plainInline = inline{codeOn: ansiCodeOn, codeOff: ansiCodeOff}
 
 // markdownWithin renders inline markdown inside an enclosing style, re-opening that style after each
@@ -59,11 +57,8 @@ func (r inline) render(s string) string {
 	return mdCode.ReplaceAllString(s, r.codeOn+"$1"+r.codeOff+r.reopen)
 }
 
-// closeRows makes each row Wrap produced from text this rendering painted self-contained, base aside:
-// a row ending inside a code or bold span closes it, and the next row opens base and the span again
-// after its indent. Closing base is the caller's, since only it knows what base is. The wrapper leaves
-// a sequence open across the rows it produces, and a pane slicing them shows either half alone, so the
-// open half bleeds into what is drawn after it and the continuation renders unstyled.
+// closeRows balances the code and bold spans of wrapped rows, because a scrolled pane can show any row
+// alone. It re-opens base on continuation rows; the caller closes base on each row.
 func (r inline) closeRows(rows []string, indent int, base string) []string {
 	pad := strings.Repeat(" ", indent)
 	open := base
