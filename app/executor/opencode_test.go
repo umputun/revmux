@@ -113,6 +113,19 @@ func TestOpencode_Run_effortWithoutModel(t *testing.T) {
 		"an effort that cannot reach the model is said, not dropped silently")
 }
 
+// a model naming its own #variant keeps it, since a second one on the same model fails the run
+func TestOpencode_Run_nativeVariant(t *testing.T) {
+	runner := fakeRunner("emit", writeFixture(t, opencodeCapture(t)))
+	sink, events := collectSink()
+	_, err := executor.NewOpencode(runner, executor.Opts{}).Run(context.Background(),
+		executor.Request{Prompt: "x", Model: "openrouter/deepseek/deepseek-v4-flash#none", Effort: "high"}, sink)
+	require.NoError(t, err)
+	args := runner.CommandCalls()[0].Args
+	assert.Equal(t, []string{"--model", "openrouter/deepseek/deepseek-v4-flash#none"}, args[len(args)-2:])
+	assert.Equal(t, []string{"effort high not applied: the model names its own #variant"},
+		eventsOf(events(), executor.EventInfo))
+}
+
 func TestOpencode_Run_env(t *testing.T) {
 	t.Setenv("CLAUDECODE", "1")
 	// an inherited 0 in either switch must not turn the reviewed repo's config back on: opencode reads the

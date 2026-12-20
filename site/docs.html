@@ -689,6 +689,8 @@ opencode/openrouter/deepseek/deepseek-v4-flash:high
           <code>provider/model#high</code>. Variants are per model and an unavailable one fails the run before
           any request, and a model with no variants refuses every effort, an inherited one included. An effort
           on a bare <code>opencode</code>, written or inherited, has no model to attach to and is not applied.
+          A model that names its own variant, as in <code>opencode/openrouter/deepseek/deepseek-v4-flash#none</code>, keeps it
+          and takes no effort, an inherited one included.
           So when a profile mixes opencode with other binaries, drop the effort from the profile's
           <code>model:</code> and put it on the agents and stages that need it. A colon in the model id, as in <code>ollama/qwen3:8b</code> or an OpenRouter
           <code>:free</code> variant, stays part of the model unless what follows it is an effort word, so

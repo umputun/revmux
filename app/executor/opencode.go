@@ -79,9 +79,13 @@ func (o *Opencode) Run(ctx context.Context, req Request, sink EventSink) (Result
 	if o.opts.IdleTimeout > 0 {
 		o.emit(sink, Event{Kind: EventInfo, Text: "idle timeout: " + o.opts.IdleTimeout.String()})
 	}
-	if req.Effort != "" && req.Model == "" {
+	switch {
+	case req.Effort != "" && req.Model == "":
 		// the variant rides on the model id, so with no model there is nothing to attach it to
 		o.emit(sink, Event{Kind: EventInfo, Text: "effort " + req.Effort + " not applied: no model to carry the variant"})
+	case req.Effort != "" && strings.Contains(req.Model, "#"):
+		// the model names its own #variant, which wins; a second one would fail the run
+		o.emit(sink, Event{Kind: EventInfo, Text: "effort " + req.Effort + " not applied: the model names its own #variant"})
 	}
 	shape := o.shape(req.Schema)
 	spec := runSpec{
@@ -104,12 +108,13 @@ func (o *Opencode) Run(ctx context.Context, req Request, sink EventSink) (Result
 // --thinking puts the reasoning on the stream, which is the only narration a run told to answer with
 // nothing but JSON produces. --agent build pins the agent opencodeConfig repeats its permissions on, or a
 // default_agent in the user's global config runs one they do not reach. The effort is the model's
-// variant, `provider/model#high`; an unknown one fails the run before any request is made.
+// variant, `provider/model#high`; an unknown one fails the run before any request is made. A model that
+// already names its own `#variant` keeps it and takes no effort on top.
 func (o *Opencode) args(req Request) []string {
 	argv := []string{"run", "--standalone", "--format", "json", "--archived", "--thinking", "--agent", "build"}
 	if req.Model != "" {
 		model := req.Model
-		if req.Effort != "" {
+		if req.Effort != "" && !strings.Contains(model, "#") {
 			model += "#" + req.Effort
 		}
 		argv = append(argv, "--model", model)
