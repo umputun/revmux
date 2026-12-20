@@ -90,24 +90,13 @@ func (m Model) textRows(head, agent, text string) []string {
 	}
 	body := strings.TrimLeftFunc(text, unicode.IsSpace)
 	lead := text[:len(text)-len(body)]
-	painted := inline{codeOn: ansiUnderlineOn, codeOff: ansiUnderlineOff}.render(body)
-	rows := Wrap(head, lead+seq+painted+ansiCodeOff, m.view.width())
-	indent := strings.Repeat(" ", lipgloss.Width(head))
-	open := seq
+	md := inline{codeOn: ansiUnderlineOn, codeOff: ansiUnderlineOff}
+	rows := Wrap(head, lead+seq+md.render(body)+ansiCodeOff, m.view.width())
+	rows = md.closeRows(rows, lipgloss.Width(head), seq)
 	for i, r := range rows {
-		if i > 0 {
-			r = indent + open + strings.TrimPrefix(r, indent)
-		}
-		open = seq
-		for _, span := range [][2]string{{ansiUnderlineOn, ansiUnderlineOff}, {ansiBoldOn, ansiBoldOff}} {
-			if strings.LastIndex(r, span[0]) > strings.LastIndex(r, span[1]) {
-				open, r = open+span[0], r+span[1]
-			}
-		}
 		if !strings.HasSuffix(r, ansiCodeOff) {
-			r += ansiCodeOff
+			rows[i] = r + ansiCodeOff
 		}
-		rows[i] = r
 	}
 	return rows
 }

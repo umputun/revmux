@@ -35,7 +35,9 @@ func heading(level int, text string) string {
 
 // markdown renders the inline markdown in one line of model prose. Block constructs are deliberately
 // not handled: every caller left here holds a single line. A document goes to mdRenderer instead.
-func markdown(s string) string { return inline{codeOn: ansiCodeOn, codeOff: ansiCodeOff}.render(s) }
+func markdown(s string) string { return plainInline.render(s) }
+
+var plainInline = inline{codeOn: ansiCodeOn, codeOff: ansiCodeOff}
 
 // markdownWithin renders inline markdown inside an enclosing style, re-opening that style after each
 // span it closes. Without the re-open a span inside a heading turns the heading off from that point on:
@@ -53,4 +55,24 @@ type inline struct{ codeOn, codeOff, reopen string }
 func (r inline) render(s string) string {
 	s = mdBold.ReplaceAllString(s, ansiBoldOn+"$1"+ansiBoldOff+r.reopen)
 	return mdCode.ReplaceAllString(s, r.codeOn+"$1"+r.codeOff+r.reopen)
+}
+
+// closeRows balances the code and bold spans of wrapped rows, because a scrolled pane can show any row
+// alone. It re-opens base on continuation rows; the caller closes base on each row.
+func (r inline) closeRows(rows []string, indent int, base string) []string {
+	pad := strings.Repeat(" ", indent)
+	open := base
+	for i, row := range rows {
+		if i > 0 {
+			row = pad + open + strings.TrimPrefix(row, pad)
+		}
+		open = base
+		for _, span := range [][2]string{{r.codeOn, r.codeOff}, {ansiBoldOn, ansiBoldOff}} {
+			if strings.LastIndex(row, span[0]) > strings.LastIndex(row, span[1]) {
+				open, row = open+span[0], row+span[1]
+			}
+		}
+		rows[i] = row
+	}
+	return rows
 }

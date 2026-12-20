@@ -148,6 +148,8 @@ cover both.
   It must stay that compact — four concurrent agents scrolling their full reasoning would run faster
   than anyone can read, and it would stop being the situational-awareness view it exists to be.
 - The tabs after it are per-agent full-detail scrollback. Those are the forensic views.
+  They are not painted, but a row ending inside a code or bold span closes it and the next row re-opens
+  it, through the same `inline.closeRows` the combined log uses.
 - `i` switches the detail area to the startup input snapshot while the status table keeps updating.
   Input tabs are scope, goal, profile and each context file in lexical relative-path order.
   **Only `scope` is always there. Every optional input that the caller did not supply gets no tab at

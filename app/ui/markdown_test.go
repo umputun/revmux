@@ -61,3 +61,28 @@ func TestHeading(t *testing.T) {
 		assert.Equal(t, ansiBoldOn+"a"+ansiBoldOff, markdown("**a**"))
 	})
 }
+
+func TestInline_closeRows(t *testing.T) {
+	code := inline{codeOn: ansiCodeOn, codeOff: ansiCodeOff}
+	tests := []struct {
+		name string
+		base string
+		rows []string
+		want []string
+	}{
+		{"nothing open", "", []string{"ab plain", "  tail"}, []string{"ab plain", "  tail"}},
+		{"bold across a break", "", []string{"ab \x1b[1mbold", "  more\x1b[22m tail"},
+			[]string{"ab \x1b[1mbold\x1b[22m", "  \x1b[1mmore\x1b[22m tail"}},
+		{"code across two breaks", "", []string{"ab \x1b[36mx", "  y", "  z\x1b[39m end"},
+			[]string{"ab \x1b[36mx\x1b[39m", "  \x1b[36my\x1b[39m", "  \x1b[36mz\x1b[39m end"}},
+		{"code inside bold, both closed and re-opened", "", []string{"ab \x1b[1mb \x1b[36mc", "  d\x1b[39m\x1b[22m"},
+			[]string{"ab \x1b[1mb \x1b[36mc\x1b[39m\x1b[22m", "  \x1b[36m\x1b[1md\x1b[39m\x1b[22m"}},
+		{"base opened on every continuation", "\x1b[31m", []string{"ab \x1b[31mx", "  y"},
+			[]string{"ab \x1b[31mx", "  \x1b[31my"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, code.closeRows(tt.rows, 2, tt.base))
+		})
+	}
+}
