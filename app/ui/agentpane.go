@@ -1,5 +1,7 @@
 package ui
 
+import "github.com/charmbracelet/lipgloss"
+
 func (m Model) agentLinesAt(tab int) []string {
 	a := m.focusedAt(tab)
 	if a == nil {
@@ -13,10 +15,11 @@ func (m Model) agentLinesAt(tab int) []string {
 	// nothing to attribute a row to. A model writes markdown into its prose and the lines it writes are
 	// long; a forensic view that clips them is the one place a reader has gone looking for the detail,
 	// so it is the last place to throw the end of it away.
+	md := inline{codeOn: ansiCodeOn, codeOff: ansiCodeOff}
 	out := make([]string, 0, len(a.lines))
 	for _, e := range a.lines {
 		head := m.style.muted.Render(e.at.Format(timeFormat)) + " "
-		out = append(out, Wrap(head, markdown(e.text), m.view.width())...)
+		out = append(out, md.closeRows(Wrap(head, md.render(e.text), m.view.width()), lipgloss.Width(head), "")...)
 	}
 	return out
 }

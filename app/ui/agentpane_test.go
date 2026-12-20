@@ -37,6 +37,41 @@ func TestModel_agentLines(t *testing.T) {
 	})
 }
 
+func TestModel_agentLines_spansBrokenByTheWrap(t *testing.T) {
+	indent := strings.Repeat(" ", len("16:02:11 "))
+	wrapped := func(t *testing.T, tab int, text string) []string {
+		t.Helper()
+		m := feed(t, New(ModelConfig{Roster: roster()}), tea.WindowSizeMsg{Width: 60, Height: 24})
+		m = feed(t, m, event(pipeline.EventAgentActivity, roster()[tab-1].Name, text))
+		return m.agentLinesAt(tab)
+	}
+
+	t.Run("emphasis is closed and re-opened on every row", func(t *testing.T) {
+		lines := wrapped(t, 1, "the **watchdog never sees the rollout file because the tee is opened late** and so it stalls")
+		require.Len(t, lines, 2)
+		assert.True(t, strings.HasSuffix(lines[0], ansiBoldOff), "the first row closes bold: %q", lines[0])
+		assert.True(t, strings.HasPrefix(lines[1], indent+ansiBoldOn), "the continuation re-opens it: %q", lines[1])
+		assert.True(t, strings.HasSuffix(lines[1], ansiBoldOff+" and so it stalls"), "the plain tail stays plain: %q", lines[1])
+	})
+
+	t.Run("a code span is closed and re-opened on every row", func(t *testing.T) {
+		lines := wrapped(t, 2, "reading `app/pipeline/find.go app/pipeline/synthesis.go app/pipeline/verify.go` now")
+		require.Len(t, lines, 3)
+		assert.Contains(t, lines[0], "reading "+ansiCodeOn+"app/pipeline/find.go", "the span opens on the first row")
+		assert.True(t, strings.HasSuffix(lines[0], ansiCodeOff), "the first row closes it: %q", lines[0])
+		assert.Equal(t, indent+ansiCodeOn+"app/pipeline/synthesis.go app/pipeline/verify.go"+ansiCodeOff, lines[1],
+			"the continuation re-opens it and the span closes there")
+		assert.Equal(t, indent+"now", lines[2], "the plain tail stays plain")
+	})
+
+	t.Run("a row that leaves nothing open is left alone", func(t *testing.T) {
+		lines := wrapped(t, 2, "plain prose long enough to wrap past the sixty column pane with **bold** at its end")
+		require.Len(t, lines, 2)
+		assert.NotContains(t, lines[0], ansiBoldOn, "%q", lines[0])
+		assert.Equal(t, indent+"column pane with "+ansiBoldOn+"bold"+ansiBoldOff+" at its end", lines[1])
+	})
+}
+
 func TestModel_focusedAt(t *testing.T) {
 	m := New(ModelConfig{Roster: roster()})
 

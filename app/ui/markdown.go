@@ -54,3 +54,26 @@ func (r inline) render(s string) string {
 	s = mdBold.ReplaceAllString(s, ansiBoldOn+"$1"+ansiBoldOff+r.reopen)
 	return mdCode.ReplaceAllString(s, r.codeOn+"$1"+r.codeOff+r.reopen)
 }
+
+// closeRows makes each row Wrap produced from text this rendering painted self-contained: a row
+// ending inside a code or bold span closes it, and the next row opens base and the span again after
+// its indent. The wrapper leaves a sequence open across the rows it produces, and a pane slicing them
+// shows either half alone, so the open half bleeds into what is drawn after it and the continuation
+// renders unstyled.
+func (r inline) closeRows(rows []string, indent int, base string) []string {
+	pad := strings.Repeat(" ", indent)
+	open := base
+	for i, row := range rows {
+		if i > 0 {
+			row = pad + open + strings.TrimPrefix(row, pad)
+		}
+		open = base
+		for _, span := range [][2]string{{r.codeOn, r.codeOff}, {ansiBoldOn, ansiBoldOff}} {
+			if strings.LastIndex(row, span[0]) > strings.LastIndex(row, span[1]) {
+				open, row = open+span[0], row+span[1]
+			}
+		}
+		rows[i] = row
+	}
+	return rows
+}
