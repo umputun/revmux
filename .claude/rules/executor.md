@@ -563,8 +563,10 @@ name, and `preflight.sh` refuses a 1.x it finds on `PATH`. opencode is a peer ex
   a model with no variants refuses every one. A roster entry inherits the profile's effort, as agy's
   does, so an opencode entry under a profile whose effort its model lacks fails every attempt and
   degrades — drop the effort from the profile's `model:` and put it on the agents and stages that need
-  it. An effort on a bare `opencode`, written or inherited, has no model to ride on: it is not applied,
-  and is reported as `EventInfo` rather than dropped silently. Whether the variant changes the request is
+  it. Two cases take no effort, and each is reported as `EventInfo` rather than dropped silently: a bare
+  `opencode`, written or inherited, has no model to ride on, and a model that names its own variant
+  (`deepseek-v4-flash#none`) keeps it, since a second `#` fails the run. That guard is in
+  `Opencode.args`, where the string is built, so `Runner.or` still inherits the effort as before. Whether the variant changes the request is
   not visible in the debug log; reasoning tokens on one prompt ran 157/0 with none, 184/178 at `#high`
   and 221/209 at `#xhigh`, which is suggestive and no more.
 - `--format json` writes one event per line: `step_start`, `reasoning`, `text`, `tool_use`, `step_finish`,

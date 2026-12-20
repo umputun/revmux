@@ -764,7 +764,9 @@ authenticated:
   run from the trusted launch directory and never inside a PR checkout, since `models` loads the
   project config of the directory it runs in. Variants are per model, an unavailable one fails every
   attempt and a model with no variants refuses any; an effort on a bare `opencode`, written or
-  inherited, is not applied. So drop the effort from a mixed profile's `model:` and put it on the
+  inherited, is not applied, and a model that names its own variant
+  (`opencode/openrouter/deepseek/deepseek-v4-flash#none`) keeps it and takes no effort, an inherited
+  one included. So drop the effort from a mixed profile's `model:` and put it on the
   agents and stages that need it. A colon in that id (`ollama/qwen3:8b`, an OpenRouter `:free`) stays
   part of the model unless an effort word follows it
 
