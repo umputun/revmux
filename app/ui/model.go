@@ -2,6 +2,7 @@ package ui
 
 import (
 	"io"
+	"slices"
 	"strconv"
 	"time"
 
@@ -155,9 +156,13 @@ func New(cfg ModelConfig) Model {
 	m := Model{cfg: cfg, style: style, combined: &combinedState{},
 		md:   newMDRenderer(style.profile, style.dark),
 		view: viewState{cols: defaultCols, rows: defaultRows, inputs: navState{scroll: -1}}}
-	m.md.clean = cfg.Attached
+	// an event names its agent in visible text, so a roster row has to as well or it is never found
+	m.cfg.Roster = slices.Clone(cfg.Roster)
+	for i := range m.cfg.Roster {
+		m.cfg.Roster[i].Name = VisibleText(m.cfg.Roster[i].Name)
+	}
 	m.agents = make([]*agentState, 0, len(cfg.Roster))
-	for _, spec := range cfg.Roster {
+	for _, spec := range m.cfg.Roster {
 		m.agents = append(m.agents, &agentState{spec: spec, state: stateWaiting})
 	}
 	return m
@@ -205,7 +210,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		})
 		return m, nil
 	case NoticeMsg:
-		m.combined.push(combinedEntry{at: m.now, block: []string{string(msg)}})
+		m.combined.push(combinedEntry{at: m.now, block: []string{VisibleText(string(msg))}})
 		return m, nil
 	case InputsMsg:
 		m.keepInputPlace(func() {
@@ -272,8 +277,10 @@ func (m Model) next() tea.Cmd {
 
 // apply folds one event into the model. An event naming an agent the roster does not carry opens a
 // row for it rather than panicking, and one arriving after that agent finished is just another line:
-// ordering across concurrent agents is not guaranteed.
+// ordering across concurrent agents is not guaranteed. A model writes much of what an event says, so its
+// text is made visible here, before any pane holds it.
 func (m *Model) apply(ev pipeline.Event) {
+	ev.Agent, ev.Stage, ev.Text = VisibleText(ev.Agent), VisibleText(ev.Stage), VisibleText(ev.Text)
 	if ev.At.After(m.now) {
 		m.now = ev.At
 	}

@@ -168,7 +168,18 @@ func TestModel_attachedInputs(t *testing.T) {
 	})
 }
 
-func TestModel_attachedControlReferences(t *testing.T) {
+func TestModel_attachedControlCharacters(t *testing.T) {
+	m := attached(t, EventsMsg{launched(pipeline.LaunchAgent{Name: "b\x1b[2J\nugs", Runner: "claude"}),
+		event(pipeline.EventAgentActivity, "b\x1b[2J\nugs", "read\x1b[2Jing")}, NoticeMsg("bad\x1b[2J\nline"))
+	view := m.View()
+	assert.NotContains(t, view, "\x1b[2J")
+	for _, want := range []string{"b\uFFFD[2J\uFFFDugs", "read\uFFFD[2Jing", "bad\uFFFD[2J\uFFFDline"} {
+		assert.Contains(t, ansi.Strip(view), want)
+	}
+	assert.Len(t, m.agents, 1, "the event finds the row the launch record opened")
+}
+
+func TestModel_controlReferences(t *testing.T) {
 	refs := []string{"&#27;[8mhidden", "&#x1B;]8;;http://evil&#7;text", "&#0000027[2J", "&amp;#27;[2J", "&amp;amp;#27;[2J", "&#155;2J", "&#13;x"}
 	shapes := []string{"%s", "# %s", "- %s", "> %s", "**%s**", "[%s](http://x/y)", "[a](http://x/%s)", "| a |\n|-|\n| %s |", "`%s`", "```\n%s\n```", "%s <b>"}
 	ours := regexp.MustCompile("\x1b\\[[0-9;]*m|\x1b\\]8;id=\\d+;http://x/[^\x1b\a]*\a|\x1b\\]8;;\a")
@@ -177,7 +188,7 @@ func TestModel_attachedControlReferences(t *testing.T) {
 		for _, ref := range refs {
 			for _, shape := range shapes {
 				src := strings.ReplaceAll(shape, "%s", ref)
-				m := attached(t)
+				m := feed(t, New(ModelConfig{}), tea.WindowSizeMsg{Width: 120, Height: 40})
 				m.md.profile = profile
 				m = feed(t, m, CompletedMsg{Report: finding.Report{Findings: []finding.Finding{{Severity: finding.Major, Title: "x", Body: src}}}})
 				view := m.View()

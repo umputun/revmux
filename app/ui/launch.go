@@ -25,7 +25,7 @@ type launchRow struct {
 }
 
 // Items lays a launch record out as the block both renderers print, one item per record row. A prompt a
-// disk layer supplied carries its path as a second row. Every field passes through visibleText, so a path
+// disk layer supplied carries its path as a second row. Every field passes through VisibleText, so a path
 // holding a control character cannot split the block or reach the terminal as a sequence.
 func (d DisplayRoots) Items(l pipeline.Launch) [][]string {
 	prompts := make([]launchRow, 0, 1+len(l.Stages))
@@ -48,12 +48,12 @@ func (d DisplayRoots) Items(l pipeline.Launch) [][]string {
 
 	labelW := 0
 	for _, r := range slices.Concat(prompts, agents, lenses) {
-		labelW = max(labelW, lipgloss.Width(visibleText(r.label)))
+		labelW = max(labelW, lipgloss.Width(VisibleText(r.label)))
 	}
 	promptW, agentW := d.valueWidth(slices.Concat(prompts, lenses)), d.valueWidth(agents)
 
 	out := make([][]string, 0, 1+len(prompts)+len(agents)+len(lenses))
-	out = append(out, []string{"── " + visibleText(l.Task) + "/" + visibleText(l.Run) + " ──"})
+	out = append(out, []string{"── " + VisibleText(l.Task) + "/" + VisibleText(l.Run) + " ──"})
 	for _, r := range prompts {
 		out = append(out, d.item(r, labelW, promptW))
 	}
@@ -67,10 +67,10 @@ func (d DisplayRoots) Items(l pipeline.Launch) [][]string {
 }
 
 func (d DisplayRoots) item(r launchRow, labelW, valueW int) []string {
-	head := d.pad(visibleText(r.label), labelW) + "  " + d.pad(visibleText(r.value), valueW) + "  " + visibleText(r.tail)
+	head := d.pad(VisibleText(r.label), labelW) + "  " + d.pad(VisibleText(r.value), valueW) + "  " + VisibleText(r.tail)
 	rows := []string{strings.TrimRight(head, " ")}
 	if r.source != "" {
-		rows = append(rows, visibleText(d.short(r.source)))
+		rows = append(rows, VisibleText(d.short(r.source)))
 	}
 	return rows
 }
@@ -91,7 +91,7 @@ func (d DisplayRoots) short(path string) string {
 func (DisplayRoots) valueWidth(rows []launchRow) int {
 	w := 0
 	for _, r := range rows {
-		w = max(w, lipgloss.Width(visibleText(r.value)))
+		w = max(w, lipgloss.Width(VisibleText(r.value)))
 	}
 	return w
 }
@@ -100,12 +100,17 @@ func (DisplayRoots) pad(s string, w int) string {
 	return s + strings.Repeat(" ", max(0, w-lipgloss.Width(s)))
 }
 
-// visibleText replaces every control character before caller-provided identity or filesystem metadata
-// reaches the terminal.
-func visibleText(text string) string {
+// VisibleText replaces every control character in one line of text, so an escape sequence in it is
+// printed and never runs in the terminal.
+func VisibleText(text string) string { return replaceControls(text, "") }
+
+// VisibleDocument is VisibleText for text of several lines: it keeps the line breaks and the tabs.
+func VisibleDocument(text string) string { return replaceControls(text, "\n\t") }
+
+func replaceControls(text, keep string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return '�'
+		if unicode.IsControl(r) && !strings.ContainsRune(keep, r) {
+			return unicode.ReplacementChar
 		}
 		return r
 	}, text)

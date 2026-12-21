@@ -163,8 +163,7 @@ func TestFollower_poll(t *testing.T) {
 
 	t.Run("a finished round", func(t *testing.T) {
 		root := taskRoot(t)
-		archived(t, root, start, `{"findings":[{"title":"a\u001b[2Jb","file":"f\u001b","body":"one\n\ttwo\u001b","fix":"x\u001b\n","reason":"r\u001b\n",`+
-			`"severity":"major\u001b","verdict":"confirmed\u001b","sources":["x\u001b"],"lenses":["l\u001b"]}]}`)
+		archived(t, root, start, `{"findings":[{"title":"a","file":"f","body":"one\n\ttwo","severity":"major","sources":["bugs"]}]}`)
 		f, sent := follow(t, root)
 		require.NoError(t, f.run(t.Context()))
 
@@ -173,8 +172,7 @@ func TestFollower_poll(t *testing.T) {
 		assert.Equal(t, ui.EventsMsg{start}, (*sent)[1])
 		done, ok := (*sent)[2].(ui.CompletedMsg)
 		require.True(t, ok)
-		assert.Equal(t, []finding.Finding{{Title: "a\uFFFD[2Jb", File: "f\uFFFD", Body: "one\n\ttwo\uFFFD", Fix: "x\uFFFD\n",
-			Reason: "r\uFFFD\n", Severity: "major\uFFFD", Verdict: "confirmed\uFFFD", Sources: []string{"x\uFFFD"}, Lenses: []string{"l\uFFFD"}}}, done.Report.Findings)
+		assert.Equal(t, []finding.Finding{{Title: "a", File: "f", Body: "one\n\ttwo", Severity: finding.Major, Sources: []string{"bugs"}}}, done.Report.Findings)
 	})
 
 	t.Run("an unreadable report", func(t *testing.T) {
@@ -213,14 +211,14 @@ func TestFollower_poll(t *testing.T) {
 
 func TestFollower_events(t *testing.T) {
 	f, sent := follow(t, taskRoot(t))
-	f.events([]byte(`{"kind":"agent_activity","agent":"b\u001bu\ngs","text":"a\u001b]0;x\u0007b"}` + "\n" + `{"kind":"stage","stage":"fi\u001bnd"}` + "\n" + `{"kind":` + "\n" +
-		`{"kind":"resolved","launch":{"agents":[{"name":"i\nmpl"}]}}` + "\n"))
+	f.events([]byte(`{"kind":"agent_activity","agent":"bugs","text":"reading"}` + "\n" + `{"kind":"stage","stage":"find"}` + "\n" + `{"kind":` + "\n" +
+		`{"kind":"resolved","launch":{"agents":[{"name":"impl"}]}}` + "\n"))
 
 	require.Len(t, *sent, 2)
 	assert.Equal(t, ui.EventsMsg{
-		{Kind: pipeline.EventAgentActivity, Agent: "b\uFFFDu\uFFFDgs", Text: "a\uFFFD]0;x\uFFFDb"},
-		{Kind: pipeline.EventStage, Stage: "fi\uFFFDnd"},
-		{Kind: pipeline.EventResolved, Launch: &pipeline.Launch{Agents: []pipeline.LaunchAgent{{Name: "i\uFFFDmpl"}}}},
+		{Kind: pipeline.EventAgentActivity, Agent: "bugs", Text: "reading"},
+		{Kind: pipeline.EventStage, Stage: "find"},
+		{Kind: pipeline.EventResolved, Launch: &pipeline.Launch{Agents: []pipeline.LaunchAgent{{Name: "impl"}}}},
 	}, (*sent)[0])
 	assert.Contains(t, (*sent)[1], "unreadable event")
 }

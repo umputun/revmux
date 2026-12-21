@@ -64,10 +64,23 @@ There is no event channel: the follower sends messages in order, so completion c
 - The inputs are replaced when the round changes state, since a review adds an inherited profile as it starts.
   `keepInputPlace` finds the open document again by name and keeps its first visible line, which new agent rows
   would move as well. The render cache is keyed by tab, so it is reset with the documents.
-- The follower replaces control characters in the text the view prints, and `mdRenderer.clean` drops numeric
-  references to them, since glamour decodes `&#27;` into an escape.
+
+### Control characters in what a model wrote
+
+An agent quotes the code it reads, so an escape sequence in a reviewed file reaches an event or a finding.
+Text is made visible where it enters: `New` for roster names, `Model.apply`, `adopt`, `NoticeMsg` and
+`newFindings`, through `VisibleText` for one line and `VisibleDocument` for text that keeps its line breaks.
+The live view and `revmux attach` share those, and a new message carrying text needs the same call.
+
+- Roster names are cleaned on the model's own copy, because the pipeline runs the caller's, and an event has to
+  find its row.
+- `newFindings` clones `Sources` and `Lenses` too: the report it reads is the one written to stdout, which stays
+  as the model wrote it.
+- `mdRenderer` drops numeric references to control characters, since glamour decodes `&#27;` into an escape.
   A reference glamour joins from split text, and a control character in a table link's host name, are caught by
   `decodesControl`, which sends the document to the inline renderer.
+- The `--no-tui` renderer calls `VisibleText` on its own lines, and `runOpts.fail` calls `VisibleDocument`,
+  because the error of a failed review can quote an agent.
 
 ### Output streams
 

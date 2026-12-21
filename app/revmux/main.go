@@ -467,8 +467,9 @@ func (o runOpts) write(rep finding.Report) error {
 	return nil
 }
 
+// fail prints the error visibly, since one from a failed review can quote what an agent wrote.
 func (o runOpts) fail(err error) int {
-	_, _ = fmt.Fprintf(o.stderr, "error: %v\n", err)
+	_, _ = fmt.Fprintf(o.stderr, "error: %s\n", ui.VisibleDocument(err.Error()))
 	return 2
 }
 

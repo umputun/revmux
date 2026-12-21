@@ -68,4 +68,4 @@ func (m Model) verbatimLine(line string) []string {
 }
 
 // visibleMetadata covers identity and filesystem metadata; content is validated by the snapshotter.
-func (Model) visibleMetadata(text string) string { return visibleText(text) }
+func (Model) visibleMetadata(text string) string { return VisibleText(text) }

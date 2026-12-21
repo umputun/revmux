@@ -60,7 +60,6 @@ type mdRenderer struct {
 	cache     map[mdCacheKey]mdCacheEntry
 	cached    int    // bytes of rendered output the cache is holding
 	frame     uint64 // the layout pass in progress, stamped onto every entry it touches
-	clean     bool   // drop references to control characters
 }
 
 // newMDRenderer takes the two terminal facts the renderer needs, both read from the lipgloss renderer
@@ -165,9 +164,7 @@ const mdMaxDoc = 64 << 10
 // fall back to the inline renderer, so an oversized input stays readable rather than blank or truncated.
 // So does a document glamour would decode a control character out of, since the inline renderer decodes nothing.
 func (r *mdRenderer) render(src string, width int) []string {
-	if r.clean {
-		src = numericRef.ReplaceAllStringFunc(src, r.dropControlRef)
-	}
+	src = numericRef.ReplaceAllStringFunc(src, r.dropControlRef)
 	if len(src) <= mdMaxDoc {
 		if tr := r.build(width); tr != nil {
 			lines := strings.Split(src, "\n")
@@ -175,7 +172,7 @@ func (r *mdRenderer) render(src string, width int) []string {
 				lines[i] = expandTabs(line, mdTabStop)
 			}
 			doc := r.escapeHTML(r.joinTightListLines(strings.Join(lines, "\n")))
-			if out, err := tr.Render(doc); err == nil && (!r.clean || !r.decodesControl(doc, out)) {
+			if out, err := tr.Render(doc); err == nil && !r.decodesControl(doc, out) {
 				return r.trim(r.downsample(out), width)
 			}
 		}

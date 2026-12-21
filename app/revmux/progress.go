@@ -96,7 +96,7 @@ func (pr *progress) finish(rep finding.Report, err error) {
 	}
 	at := rep.Stats.FinishedAt.Format(progressTimeFormat)
 	for _, what := range []string{"── complete ──", pr.sourceLine(rep), pr.findingLine(rep)} {
-		for _, line := range ui.Wrap(at+" "+pr.prefix(""), what, pr.cols()) {
+		for _, line := range ui.Wrap(at+" "+pr.prefix(""), ui.VisibleText(what), pr.cols()) {
 			_, _ = fmt.Fprintln(pr.w, line)
 		}
 	}
@@ -196,7 +196,7 @@ func (pr *progress) line(ev pipeline.Event) string {
 	// **any** line counts as life, not just a heartbeat: an agent narrating steadily is visibly alive
 	// already, and charging it a tool-call line every interval buries what it is saying
 	pr.beat(ev.Agent, ev.At)
-	return strings.Join(ui.Wrap(ev.At.Format(progressTimeFormat)+" "+pr.prefix(ev.Agent), what, pr.cols()), "\n")
+	return strings.Join(ui.Wrap(ev.At.Format(progressTimeFormat)+" "+pr.prefix(ev.Agent), ui.VisibleText(what), pr.cols()), "\n")
 }
 
 // launch prints the launch block unwrapped and without the agent column: a path split across rows is one
@@ -245,7 +245,7 @@ func (pr *progress) prefix(agent string) string {
 		}
 		return strings.Repeat(" ", width+2)
 	}
-	return pr.paint(agent) + strings.Repeat(" ", max(0, width-lipgloss.Width(agent))) + "  "
+	return pr.paint(agent) + strings.Repeat(" ", max(0, width-lipgloss.Width(ui.VisibleText(agent)))) + "  "
 }
 
 // minNameWidth is the floor the column holds whatever the roster is called, so the derived
@@ -259,7 +259,7 @@ const minNameWidth = len("verify root")
 func (pr *progress) nameWidth() int {
 	width := 0
 	for _, spec := range pr.roster {
-		width = max(width, lipgloss.Width(spec.Name))
+		width = max(width, lipgloss.Width(ui.VisibleText(spec.Name)))
 	}
 	if width == 0 {
 		return 0
@@ -273,8 +273,8 @@ func (pr *progress) nameWidth() int {
 func (pr *progress) paint(agent string) string {
 	for _, spec := range pr.roster {
 		if spec.Name == agent {
-			return spec.Paint(agent)
+			return spec.Paint(ui.VisibleText(agent))
 		}
 	}
-	return prompt.DerivedSpec(agent).Paint(agent)
+	return prompt.DerivedSpec(agent).Paint(ui.VisibleText(agent))
 }

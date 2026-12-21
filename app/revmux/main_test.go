@@ -454,6 +454,13 @@ func TestRun_review(t *testing.T) {
 		assert.Equal(t, 2, r.attempts(), "one launch plus one retry, then the run stops")
 	})
 
+	t.Run("an error quoting an agent prints its control characters visibly", func(t *testing.T) {
+		r := newRunOpts(t, base(t))
+		ro := r.opts()
+		assert.Equal(t, 2, ro.fail(errors.New("codex failed: x\x1b[2J\x1b]0;title\a\nsecond line")))
+		assert.Equal(t, "error: codex failed: x\uFFFD[2J\uFFFD]0;title\uFFFD\nsecond line\n", r.stderr.String())
+	})
+
 	// both renderings, because base() asks for markdown and the default path would otherwise go
 	// untested — a report that cannot reach the caller must fail the run whichever shape it was in
 	for _, tc := range []struct {

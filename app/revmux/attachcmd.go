@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
-	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -134,19 +132,23 @@ func (f *follower) poll() error {
 
 	switch state {
 	case archive.RoundReported:
-		rep, repErr := f.round.Report()
-		if repErr != nil {
-			f.send(ui.NoticeMsg(f.clean(repErr.Error(), "")))
-			f.send(ui.EndedMsg("report unreadable"))
-			return nil
-		}
-		f.cleanReport(&rep)
-		f.send(ui.CompletedMsg{Report: rep})
+		f.report()
 	case archive.RoundIncomplete:
 		f.send(ui.EndedMsg("ended without a report"))
 	default:
 	}
 	return nil
+}
+
+// report sends the finished report. One that cannot be read ends the view with the reason in the log.
+func (f *follower) report() {
+	rep, err := f.round.Report()
+	if err != nil {
+		f.send(ui.NoticeMsg(err.Error()))
+		f.send(ui.EndedMsg("report unreadable"))
+		return
+	}
+	f.send(ui.CompletedMsg{Report: rep})
 }
 
 // events reports a line that does not decode in the log, since one bad line must not hide the rest of the run.
@@ -162,51 +164,12 @@ func (f *follower) events(lines []byte) {
 			bad = append(bad, "unreadable event: "+err.Error())
 			continue
 		}
-		f.cleanEvent(&ev)
 		batch = append(batch, ev)
 	}
 	if len(batch) > 0 {
 		f.send(batch)
 	}
 	for _, text := range bad {
-		f.send(ui.NoticeMsg(f.clean(text, "")))
+		f.send(ui.NoticeMsg(text))
 	}
-}
-
-// cleanEvent leaves the launch block's own fields alone, since its layout cleans them. The agent names there
-// also become rows, and a line break in one would split the table.
-func (f *follower) cleanEvent(ev *pipeline.Event) {
-	ev.Agent, ev.Stage, ev.Text = f.clean(ev.Agent, ""), f.clean(ev.Stage, ""), f.clean(ev.Text, "")
-	if ev.Launch != nil {
-		for i := range ev.Launch.Agents {
-			ev.Launch.Agents[i].Name = f.clean(ev.Launch.Agents[i].Name, "")
-		}
-	}
-}
-
-// cleanReport keeps the line breaks and tabs of the fields that are documents.
-func (f *follower) cleanReport(rep *finding.Report) {
-	for i := range rep.Findings {
-		v := &rep.Findings[i]
-		v.File, v.Title = f.clean(v.File, ""), f.clean(v.Title, "")
-		v.Body, v.Fix, v.Reason = f.clean(v.Body, "\n\t"), f.clean(v.Fix, "\n\t"), f.clean(v.Reason, "\n\t")
-		v.Severity = finding.Severity(f.clean(string(v.Severity), ""))
-		v.Verdict = finding.Verdict(f.clean(string(v.Verdict), ""))
-		for _, names := range [][]string{v.Sources, v.Lenses} {
-			for j := range names {
-				names[j] = f.clean(names[j], "")
-			}
-		}
-	}
-}
-
-// clean replaces control characters other than those in keep. The round is a file a model's text went
-// into, so an escape sequence in it would otherwise reach the terminal.
-func (*follower) clean(text, keep string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && !strings.ContainsRune(keep, r) {
-			return unicode.ReplacementChar
-		}
-		return r
-	}, text)
 }

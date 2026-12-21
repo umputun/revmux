@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -568,5 +569,62 @@ func TestModel_complete_rebuildsTheTally(t *testing.T) {
 		none := feed(t, m, CompletedMsg{Report: finding.Report{}})
 		assert.Equal(t, 0, none.found.total)
 		assert.NotContains(t, none.header(), "findings", "nothing survived, so the header says nothing about them")
+	})
+}
+
+func TestModel_controlCharacters(t *testing.T) {
+	const dirty = "x\x1b[2J\x1b]0;title\ay\u009b2J\r\n\tz"
+	leaks := func(s string) bool {
+		return strings.ContainsFunc(xansi.Strip(s), func(r rune) bool { return unicode.IsControl(r) && r != '\n' }) ||
+			strings.Contains(s, "\x1b[2J") || strings.Contains(s, "\x1b]0;")
+	}
+	sized := tea.WindowSizeMsg{Width: 160, Height: 40}
+
+	for _, kind := range []pipeline.EventKind{pipeline.EventAgentStarted, pipeline.EventAgentActivity, pipeline.EventAgentState,
+		pipeline.EventAgentProgress, pipeline.EventAgentDone, pipeline.EventAgentRetried, pipeline.EventAgentDegraded,
+		pipeline.EventDropped, pipeline.EventRateLimit} {
+		t.Run(string(kind), func(t *testing.T) {
+			m := feed(t, New(ModelConfig{Roster: roster()}), sized, event(kind, "codex", dirty))
+			assert.False(t, leaks(m.View()), "%q", m.View())
+			assert.Contains(t, xansi.Strip(m.View()), "x\uFFFD[2J\uFFFD]0;title\uFFFDy", "the text around the codes stays")
+			m = feed(t, m, press("2"))
+			assert.False(t, leaks(m.View()), "%q", m.View())
+		})
+	}
+
+	t.Run("agent, stage and cancel cause", func(t *testing.T) {
+		m := feed(t, New(ModelConfig{Roster: roster()}), sized, event(pipeline.EventAgentActivity, "verify "+dirty, "reading"),
+			pipeline.Event{Kind: pipeline.EventStage, Stage: dirty, At: at},
+			pipeline.Event{Kind: pipeline.EventRunCanceled, Stage: dirty, Text: dirty, At: at})
+		assert.False(t, leaks(m.View()), "%q", m.View())
+	})
+
+	t.Run("roster name", func(t *testing.T) {
+		specs := []prompt.AgentSpec{{Name: "sec\x1b[2J", Color: "6"}}
+		m := feed(t, New(ModelConfig{Roster: specs}), sized)
+		assert.False(t, leaks(m.View()), "%q", m.View())
+		assert.Contains(t, xansi.Strip(m.View()), "sec\uFFFD[2J")
+
+		found := event(pipeline.EventFindings, specs[0].Name, "")
+		found.Findings = []finding.Finding{{Severity: finding.Major}}
+		m = feed(t, m, event(pipeline.EventAgentStarted, specs[0].Name, "bugs"), found, found)
+		require.Len(t, m.agents, 1, "the event finds its roster row")
+		assert.Equal(t, 2, m.found.total, "roster findings add up")
+		assert.Equal(t, "sec\x1b[2J", specs[0].Name, "the caller's roster is what the pipeline runs")
+	})
+
+	t.Run("report", func(t *testing.T) {
+		src := finding.Finding{ID: dirty, File: dirty, Line: 1, Severity: finding.Major, Title: dirty, Body: "a\n\tb " + dirty + " &#27;[2J",
+			Fix: dirty + "&#7;", Reason: dirty, Verdict: finding.Verdict(dirty), Sources: []string{dirty}, Lenses: []string{dirty}}
+		other := src
+		other.Severity = finding.Severity(dirty)
+		rep := finding.Report{Findings: []finding.Finding{src, other}}
+		want := src
+		want.Sources, want.Lenses = slices.Clone(src.Sources), slices.Clone(src.Lenses)
+
+		m := feed(t, New(ModelConfig{Roster: roster()}), tea.WindowSizeMsg{Width: 160, Height: 120}, CompletedMsg{Report: rep})
+		assert.False(t, leaks(m.View()), "%q", m.View())
+		assert.Contains(t, xansi.Strip(m.View()), "\uFFFD[2J")
+		assert.Equal(t, want, rep.Findings[0], "the caller's report is what goes to stdout")
 	})
 }
