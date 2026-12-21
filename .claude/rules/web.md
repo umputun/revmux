@@ -3,6 +3,7 @@ paths:
   - "app/web/**"
   - "app/archive/reader.go"
   - "app/revmux/webcmd.go"
+  - "app/revmux/attachcmd.go"
 ---
 
 ## Web page — `revmux web`
@@ -50,7 +51,8 @@ Each of these closes one way in, so none is spare:
 - The address carries the key, so it goes to stdout and nowhere else.
 - No path comes from a request. A tab is looked up among the loaded documents and an agent among the known
   ones; anything else is a 404.
-- An input that resolves outside the round gets a notice, never its content. The TUI does follow such a link.
+- An input that resolves outside the round gets a notice, never its content. `revmux attach` does the same; the
+  TUI of a running review does follow such a link.
 - `html/template` everywhere, and our own goldmark renderers for raw HTML, links and images, which come out
   as text.
 - The content security policy allows no inline script, no `style` attribute and no other origin.

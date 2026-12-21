@@ -266,6 +266,9 @@ place of the `tail -f` line. Then wait for the review only. If no `url` comes, g
 let the review go on. The viewer ends by itself some time after the review; its exit needs no message.
 `references/invocation.md`, "`revmux web`".
 
+When the user asks to look at a headless or finished round in his own terminal, give him the `revmux attach`
+command: `references/invocation.md`, "`revmux attach`".
+
 **Choose headless** unless the user asked to watch or is clearly at the terminal. "Show me" is the overlay.
 
 **If the launcher dies after a run completed, the report is not lost** — it is in the round directory as

@@ -1,8 +1,12 @@
 package ui
 
 import (
+	"html"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"charm.land/glamour/v2"
 	"charm.land/glamour/v2/ansi"
@@ -56,6 +60,7 @@ type mdRenderer struct {
 	cache     map[mdCacheKey]mdCacheEntry
 	cached    int    // bytes of rendered output the cache is holding
 	frame     uint64 // the layout pass in progress, stamped onto every entry it touches
+	clean     bool   // drop references to control characters
 }
 
 // newMDRenderer takes the two terminal facts the renderer needs, both read from the lipgloss renderer
@@ -158,19 +163,55 @@ const mdMaxDoc = 64 << 10
 // render is the uncached path, and the one place tabs are expanded — per line, because expandTabs never
 // resets its column on a newline. A source over mdMaxDoc, a construction failure or a render failure all
 // fall back to the inline renderer, so an oversized input stays readable rather than blank or truncated.
+// So does a document glamour would decode a control character out of, since the inline renderer decodes nothing.
 func (r *mdRenderer) render(src string, width int) []string {
+	if r.clean {
+		src = numericRef.ReplaceAllStringFunc(src, r.dropControlRef)
+	}
 	if len(src) <= mdMaxDoc {
 		if tr := r.build(width); tr != nil {
 			lines := strings.Split(src, "\n")
 			for i, line := range lines {
 				lines[i] = expandTabs(line, mdTabStop)
 			}
-			if out, err := tr.Render(r.escapeHTML(r.joinTightListLines(strings.Join(lines, "\n")))); err == nil {
+			doc := r.escapeHTML(r.joinTightListLines(strings.Join(lines, "\n")))
+			if out, err := tr.Render(doc); err == nil && (!r.clean || !r.decodesControl(doc, out)) {
 				return r.trim(r.downsample(out), width)
 			}
 		}
 	}
 	return r.inline(src, width)
+}
+
+// numericRef matches a numeric character reference, with the semicolon optional as in html.UnescapeString.
+var numericRef = regexp.MustCompile(`&#(?:\d+|[xX][0-9a-fA-F]+);?`)
+
+// dropControlRef replaces a reference to a control character. glamour decodes references, so &#27; would
+// reach the terminal as an escape from a source that holds no control character.
+func (*mdRenderer) dropControlRef(ref string) string {
+	c, _ := utf8.DecodeRuneInString(html.UnescapeString(ref))
+	if unicode.IsControl(c) && c != '\n' && c != '\t' {
+		return string(unicode.ReplacementChar)
+	}
+	return ref
+}
+
+// decodesControl reports whether glamour made out of doc a control character that dropControlRef cannot see.
+// A strikethrough is decoded from its joined text, so inline markup can split a reference in the source. A
+// link in a table shows its decoded host name; glamour writes no C1 control itself, so one in out is that.
+func (r *mdRenderer) decodesControl(doc, out string) bool {
+	if !utf8.ValidString(out) || strings.ContainsFunc(out, func(c rune) bool { return c >= 0x80 && unicode.IsControl(c) }) {
+		return true
+	}
+	src, found := []byte(doc), false
+	err := gast.Walk(r.parser.Parse(gtext.NewReader(src)), func(n gast.Node, entering bool) (gast.WalkStatus, error) {
+		if s, ok := n.(*east.Strikethrough); ok && entering {
+			text := html.UnescapeString(string(s.Text(src))) //nolint:staticcheck // the call glamour makes
+			found = found || strings.ContainsFunc(text, func(c rune) bool { return unicode.IsControl(c) && c != '\n' && c != '\t' })
+		}
+		return gast.WalkContinue, nil
+	})
+	return found || err != nil
 }
 
 // mdEscaper turns the three characters that make a span parse as raw HTML into the entities that
@@ -395,8 +436,8 @@ func (r *mdRenderer) trim(out string, width int) []string {
 	return res
 }
 
-// reset drops the renderers and the cache, bounding memory by the widths in use. It is not a
-// correctness mechanism: both maps are keyed by width, so a resize renders correctly without it.
+// reset drops the renderers and the cache. On a resize it only bounds memory, since both maps are keyed
+// by width. Replaced inputs need it, because an input's key names its tab and not its content.
 func (r *mdRenderer) reset() {
 	r.renderers = make(map[int]*glamour.TermRenderer)
 	r.cache = make(map[mdCacheKey]mdCacheEntry)

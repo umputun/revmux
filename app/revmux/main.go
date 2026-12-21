@@ -149,6 +149,8 @@ func (o runOpts) command() func() error {
 			defer stop()
 			return o.serveWeb(ctx)
 		}
+	case o.opts.showAttach:
+		return o.attach
 	}
 	return nil
 }

@@ -25,9 +25,9 @@ var keys = struct {
 	startFilter: key.NewBinding(key.WithKeys("/")),
 }
 
-// key handles one keystroke. Quitting stops watching the run, not the run itself. Only ctrl+c ends a
-// review that is still running: q is inert until the report is in, and esc never quits at all — it
-// abandons a filter and leaves the input viewer, nothing else.
+// key handles one keystroke. Quitting stops watching the run, not the run itself. While it is
+// still running only ctrl+c quits: q is inert until the report is in, unless the model is attached. esc
+// never quits at all — it abandons a filter and leaves the input viewer, nothing else.
 func (m Model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if msg.Type == tea.KeyCtrlC {
 		// checked ahead of the filter editor, which treats every other key as text: a half-typed
@@ -78,10 +78,10 @@ func (m Model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// quitCmd ends the program only once the report is in, and is nil until then: q is the pager key a
-// reader reaches for, and it must not close the view of a review that is still running.
+// quitCmd is nil while this process's own review runs: q is the pager key a reader reaches for, and it
+// must not close the view of a review that is still running.
 func (m Model) quitCmd() tea.Cmd {
-	if !m.done {
+	if !m.done && !m.cfg.Attached {
 		return nil
 	}
 	return tea.Quit

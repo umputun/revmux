@@ -66,7 +66,7 @@ func (m Model) header() string {
 func (m Model) headerLevels() []headerParts {
 	top := headerParts{identity: true, profile: true, stage: true, count: countFull}
 	levels := []headerParts{top}
-	if !m.done {
+	if !m.done && m.ended == "" {
 		levels[0].hint = true
 		levels = append(levels, headerParts{identity: true, profile: true, stage: true, hint: true, count: countTotal})
 	}
@@ -115,9 +115,13 @@ func (m Model) headerLine(p headerParts) string {
 		head += m.style.muted.Render(" · ") + m.countStyle().Render(count)
 	}
 	if p.hint {
-		// the only key that ends a live run. q and esc are inert until the report is in, so a reader who
-		// tries them sees a frame that does not change and has nothing on screen telling him why
-		head += m.style.muted.Render(" · ctrl+c to quit")
+		// q and esc are inert while this process's own review runs, so a reader who tries them sees a frame
+		// that does not change and has nothing else on screen telling him why
+		hint := " · ctrl+c to quit"
+		if m.cfg.Attached {
+			hint = " · q to detach"
+		}
+		head += m.style.muted.Render(hint)
 	}
 	return head + m.closing()
 }
@@ -126,6 +130,9 @@ func (m Model) headerLine(p headerParts) string {
 // review otherwise looks identical to a stalled one — every row reads "done" and nothing moves. It sits
 // outside the degrade ladder, where the live run's hint is droppable.
 func (m Model) closing() string {
+	if m.ended != "" {
+		return m.style.muted.Render(" · ") + m.style.bad.Render(m.ended) + m.style.muted.Render(" · q to quit")
+	}
 	if !m.done {
 		return ""
 	}
