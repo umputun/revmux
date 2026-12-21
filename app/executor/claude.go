@@ -85,8 +85,8 @@ func NarrationContract(schema json.RawMessage) string {
 		"- One line at a time, under a dozen words, and never a summary of what you already said.\n"
 }
 
-// DefaultClaudeTools is the --tools allowlist when the caller sets none.
-var DefaultClaudeTools = []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch"}
+// defaultClaudeTools is the --tools allowlist when the caller sets none.
+var defaultClaudeTools = []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch"}
 
 // args builds the invocation. The three context-trimming flags — the --tools allowlist,
 // --strict-mcp-config with no --mcp-config, and an empty --setting-sources — cut what a reviewer
@@ -104,7 +104,7 @@ var DefaultClaudeTools = []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "W
 func (c *Claude) args(req Request) []string {
 	tools := c.opts.ClaudeTools
 	if len(tools) == 0 {
-		tools = DefaultClaudeTools
+		tools = defaultClaudeTools
 	}
 	argv := []string{
 		"--print",

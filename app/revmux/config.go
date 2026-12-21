@@ -90,6 +90,7 @@ type options struct {
 
 	layers      configLayers
 	knobOrigins map[string]string
+	claudeTools []string // --claude-tools after every layer, parsed once in parseArgs
 	showConfig  bool
 	showNew     bool
 	showInit    bool
@@ -117,8 +118,6 @@ type reviewContext struct {
 	Profile  string
 	Context  string
 	WorkDir  string
-
-	ClaudeTools []string
 
 	// set only when the round carries no non-empty profile of its own and the project layer has one.
 	// Profile then names this run's snapshot rather than a path outside the round, so the archive
@@ -175,6 +174,14 @@ func parseArgs(args []string) (options, error) {
 		}
 	}
 	o.knobOrigins = origins
+
+	// after the INI layers, so a bad value from any layer fails here and `revmux config` shows the
+	// normalized winner rather than the raw text
+	tools, toolsErr := parseClaudeTools(o.ClaudeTools)
+	if toolsErr != nil {
+		return o, toolsErr
+	}
+	o.claudeTools, o.ClaudeTools = tools, strings.Join(tools, ",")
 	return o, nil
 }
 
@@ -330,7 +337,7 @@ func (o options) executorOpts(rc reviewContext, clk executor.Clock) executor.Opt
 		IdleTimeout:    o.IdleTimeout,
 		HardTimeout:    o.HardTimeout,
 		CodexSandbox:   o.CodexSandbox,
-		ClaudeTools:    rc.ClaudeTools,
+		ClaudeTools:    o.claudeTools,
 		WorkDir:        rc.WorkDir,
 		PreserveAPIKey: o.PreserveAPIKey,
 		Clock:          clk,
@@ -368,11 +375,6 @@ func (o options) resolveContext() (reviewContext, error) {
 	if err := o.checkNames(); err != nil {
 		return reviewContext{}, err
 	}
-	tools, err := o.claudeTools()
-	if err != nil {
-		return reviewContext{}, err
-	}
-
 	dir, err := o.taskDir()
 	if err != nil {
 		return reviewContext{}, err
@@ -382,7 +384,7 @@ func (o options) resolveContext() (reviewContext, error) {
 	}
 
 	input := filepath.Join(dir, o.Run, task.InputDir)
-	rc := reviewContext{TaskDir: dir, InputDir: input, ClaudeTools: tools}
+	rc := reviewContext{TaskDir: dir, InputDir: input}
 	if rc.Scope, err = o.contextFile(filepath.Join(input, task.ScopeFile)); err != nil {
 		return reviewContext{}, err
 	}
@@ -565,18 +567,19 @@ func (o options) workDir() (string, error) {
 // that can change the tree or fan out on its own breaks what the review stands for.
 var claudeToolSet = []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch"}
 
-// claudeTools parses --claude-tools into a list with no duplicates. An unknown name is an error rather
-// than a pass-through, so a typo cannot silently leave a reviewer with fewer tools than intended. An
-// empty value returns nil, which the executor reads as its default list.
-func (o options) claudeTools() ([]string, error) {
-	if strings.TrimSpace(o.ClaudeTools) == "" {
-		return nil, nil
+// parseClaudeTools parses --claude-tools into a list with no duplicates. An unknown name is an error
+// rather than a pass-through, so a typo cannot silently leave a reviewer with fewer tools than intended.
+// An explicit blank is an error too: it would otherwise fall back to the full list and widen a narrower
+// layer below it. Omission never reaches here blank, the flag default fills it.
+func parseClaudeTools(val string) ([]string, error) {
+	if strings.TrimSpace(val) == "" {
+		return nil, errors.New("--claude-tools is set but empty, omit it for the default list")
 	}
 	var out []string
-	for part := range strings.SplitSeq(o.ClaudeTools, ",") {
+	for part := range strings.SplitSeq(val, ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {
-			continue
+			return nil, fmt.Errorf("--claude-tools %q: empty name in the list", val)
 		}
 		if !slices.Contains(claudeToolSet, part) {
 			return nil, fmt.Errorf("--claude-tools: unknown tool %q, want some of %s", part, strings.Join(claudeToolSet, ","))
@@ -586,7 +589,7 @@ func (o options) claudeTools() ([]string, error) {
 		}
 	}
 	if !slices.Contains(out, "Read") {
-		return nil, fmt.Errorf("--claude-tools %q: a reviewer needs at least Read", o.ClaudeTools)
+		return nil, fmt.Errorf("--claude-tools %q: a reviewer needs at least Read", val)
 	}
 	return out, nil
 }

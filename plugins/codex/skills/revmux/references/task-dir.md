@@ -75,6 +75,18 @@ What is being reviewed, and how to get at it. Not intent — that is `goal.md`.
 5. **Explicit exclusions** — vendored code, generated files, and any approach the user has already
    ruled out, so a review does not keep re-proposing what he decided against
 
+### A claude agent without Bash
+
+Read the `claude-tools` knob from `revmux config` under this run's flags. When it has no `Bash` and the
+profile runs claude anywhere (`.profiles[].stages`, `.profiles[].runner`), the claude finders and the
+claude verifier cannot run one command in `scope.md`. They do not fail: they review the working tree
+and guess the delta. **Never launch a scope that is only commands in that case.** Do one of these:
+
+- write the change to `input/context/change.patch` with the scope's pinned `git diff`, and have
+  `scope.md` say to read that file and to run no git. Agents still read whole files from the working
+  tree, so `git rev-parse HEAD` must print the head of the range and `git status --short` nothing
+- or stop and tell the user that this scope needs `Bash` in `claude-tools`
+
 ````markdown
 # Scope
 

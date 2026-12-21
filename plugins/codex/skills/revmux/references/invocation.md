@@ -836,7 +836,7 @@ These also read from the config file, under the same name as the flag:
 | `--auto-exit=<d>` | `auto-exit` | `0s` | close the TUI this long after the report arrives; `0` waits for the reader to quit with `q` or `ctrl+c` |
 | `--web-idle=<d>` | `web-idle` | `5m` | stop the web viewer this long after the review ended with no page open; zero or less is refused |
 | `--codex-sandbox=<mode>` | `codex-sandbox` | `read-only` | sandbox codex agents run their commands under: `read-only`, `workspace-write` or `danger-full-access`. `danger-full-access` is for a container that is itself the isolation boundary, where codex's own bubblewrap sandbox cannot start |
-| `--claude-tools=<a,b>` | `claude-tools` | `Bash,Read,Grep,Glob,WebFetch,WebSearch` | tools claude agents may call, from that same set. `Read` is required, and an unknown name is a startup error. `Read,Grep,Glob` gives a reviewer that cannot run commands or reach the network |
+| `--claude-tools=<a,b>` | `claude-tools` | `Bash,Read,Grep,Glob,WebFetch,WebSearch` | tools claude agents may call, from that same set. `Read` is required. An unknown name or an explicit blank is a startup error. Dropping `WebFetch,WebSearch` takes away the web. Dropping `Bash` takes away every command, so claude finders and the claude verifier cannot run the scope's `git diff` or `git show`: `task-dir.md`, "A claude agent without Bash" |
 | `--profile=<name>` | `profile` | `comprehensive` | profile naming the roster to run |
 
 `--task` and `--run` are not config keys: a config file naming the round to write would make the same

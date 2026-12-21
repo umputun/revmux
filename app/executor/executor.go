@@ -69,7 +69,7 @@ type Opts struct {
 	HardTimeout time.Duration
 	// CodexSandbox selects the codex --sandbox policy; empty means read-only.
 	CodexSandbox string
-	// ClaudeTools is the claude --tools allowlist; empty means DefaultClaudeTools.
+	// ClaudeTools is the claude --tools allowlist; empty means Bash,Read,Grep,Glob,WebFetch,WebSearch.
 	ClaudeTools    []string
 	WorkDir        string
 	PreserveAPIKey bool

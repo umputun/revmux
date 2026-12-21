@@ -44,5 +44,6 @@
 # codex-sandbox = read-only
 
 # tools claude agents may call, comma-separated, from Bash, Read, Grep, Glob, WebFetch, WebSearch.
-# Read is required. A caller whose reviewer must not run commands or reach the network sets Read,Grep,Glob
+# Read is required, and an explicit blank is an error. Without WebFetch and WebSearch an agent has no web.
+# Without Bash it runs no command, so it cannot run the scope's git diff: point the scope at a patch file
 # claude-tools = Bash,Read,Grep,Glob,WebFetch,WebSearch

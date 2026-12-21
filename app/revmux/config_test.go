@@ -341,24 +341,25 @@ func TestKnobNames_iniNameMatchesLongName(t *testing.T) {
 		"profile", "codex-sandbox", "claude-tools"}, knobNames())
 }
 
-func TestOptions_claudeTools(t *testing.T) {
+func TestParseClaudeTools(t *testing.T) {
 	tests := []struct {
 		name, in string
 		want     []string
 		err      string
 	}{
-		{name: "default", in: "Bash,Read,Grep,Glob,WebFetch,WebSearch", want: executor.DefaultClaudeTools},
+		{name: "full list", in: "Bash,Read,Grep,Glob,WebFetch,WebSearch", want: claudeToolSet},
 		{name: "read only", in: "Read,Grep,Glob", want: []string{"Read", "Grep", "Glob"}},
-		{name: "spaces and duplicates", in: " Read , Grep,Read,, Glob ", want: []string{"Read", "Grep", "Glob"}},
+		{name: "spaces and duplicates", in: " Read , Grep,Read, Glob ", want: []string{"Read", "Grep", "Glob"}},
 		{name: "unknown tool", in: "Read,Edit", err: `unknown tool "Edit"`},
 		{name: "case matters", in: "read", err: `unknown tool "read"`},
-		{name: "empty means the executor default", in: " ", want: nil},
-		{name: "only commas", in: ",,", err: "at least Read"},
+		{name: "blank", in: " ", err: "set but empty"},
+		{name: "only commas", in: ",,", err: "empty name"},
+		{name: "empty name inside", in: "Read,,Grep", err: "empty name"},
 		{name: "no read", in: "Grep,Glob", err: "at least Read"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := options{ClaudeTools: tc.in}.claudeTools()
+			got, err := parseClaudeTools(tc.in)
 			if tc.err != "" {
 				require.ErrorContains(t, err, tc.err)
 				return
@@ -629,10 +630,45 @@ func TestOptions_executorOpts(t *testing.T) {
 	clk := &mocks.ClockMock{}
 	o := options{IdleTimeout: time.Minute, HardTimeout: time.Hour, PreserveAPIKey: true, WorkDir: "/ignored", CodexSandbox: "danger-full-access"}
 
-	got := o.executorOpts(reviewContext{WorkDir: "/resolved", ClaudeTools: []string{"Read"}}, clk)
+	got := o.executorOpts(reviewContext{WorkDir: "/resolved"}, clk)
 	assert.Equal(t, executor.Opts{IdleTimeout: time.Minute, HardTimeout: time.Hour, CodexSandbox: "danger-full-access",
-		ClaudeTools: []string{"Read"}, WorkDir: "/resolved", PreserveAPIKey: true, Clock: clk}, got,
+		WorkDir: "/resolved", PreserveAPIKey: true, Clock: clk}, got,
 		"the subprocess runs where {{WORKDIR}} points, never where the raw flag does")
+}
+
+func TestParseArgs_claudeToolsReachExecutor(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    []string
+		project string // body of ./.revmux/config, empty for none
+		want    []string
+		shown   string
+		err     string
+	}{
+		{name: "omitted", want: claudeToolSet, shown: "Bash,Read,Grep,Glob,WebFetch,WebSearch"},
+		{name: "flag", args: []string{"--claude-tools", "Read, Grep,Read"}, want: []string{"Read", "Grep"}, shown: "Read,Grep"},
+		{name: "config layer", project: "claude-tools = Bash,Read\n", want: []string{"Bash", "Read"}, shown: "Bash,Read"},
+		{name: "blank flag over a narrower layer", args: []string{"--claude-tools="}, project: "claude-tools = Read\n",
+			err: "set but empty"},
+		{name: "blank config line", project: "claude-tools =\n", err: "set but empty"},
+		{name: "bad config value fails at parse", project: "claude-tools = Read,Edit\n", err: `unknown tool "Edit"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			home := isolate(t)
+			if tc.project != "" {
+				writeConfig(t, projectDirName, tc.project)
+			}
+			o, err := parseArgs(append([]string{"--task", "pr-1", "--config-dir", filepath.Join(home, "cfg")}, tc.args...))
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.shown, o.ClaudeTools, "revmux config reports the normalized winner")
+			assert.Equal(t, tc.want, o.executorOpts(reviewContext{}, nil).ClaudeTools)
+		})
+	}
 }
 
 func TestOptions_quietOpts(t *testing.T) {
