@@ -77,15 +77,10 @@ What is being reviewed, and how to get at it. Not intent — that is `goal.md`.
 
 ### A claude agent without Bash
 
-Read the `claude-tools` knob from `revmux config` under this run's flags. When it has no `Bash` and the
-profile runs claude anywhere (`.profiles[].stages`, `.profiles[].runner`), the claude finders and the
-claude verifier cannot run one command in `scope.md`. They do not fail: they review the working tree
-and guess the delta. **Never launch a scope that is only commands in that case.** Do one of these:
-
-- write the change to `input/context/change.patch` with the scope's pinned `git diff`, and have
-  `scope.md` say to read that file and to run no git. Agents still read whole files from the working
-  tree, so `git rev-parse HEAD` must print the head of the range and `git status --short` nothing
-- or stop and tell the user that this scope needs `Bash` in `claude-tools`
+When `claude-tools` has no `Bash`, a claude finder or claude verifier cannot run one command in
+`scope.md`. It does not fail: it reviews the working tree and guesses the delta. SKILL.md Step 4 checks
+this before every launch and stops the run. Write the scope as usual: do not swap its commands for a
+patch file to get around the stop.
 
 ````markdown
 # Scope

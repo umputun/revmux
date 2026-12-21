@@ -644,6 +644,7 @@ func TestParseArgs_claudeToolsReachExecutor(t *testing.T) {
 		want    []string
 		shown   string
 		err     string
+		noFile  bool
 	}{
 		{name: "omitted", want: claudeToolSet, shown: "Bash,Read,Grep,Glob,WebFetch,WebSearch"},
 		{name: "flag", args: []string{"--claude-tools", "Read, Grep,Read"}, want: []string{"Read", "Grep"}, shown: "Read,Grep"},
@@ -651,7 +652,12 @@ func TestParseArgs_claudeToolsReachExecutor(t *testing.T) {
 		{name: "blank flag over a narrower layer", args: []string{"--claude-tools="}, project: "claude-tools = Read\n",
 			err: "set but empty"},
 		{name: "blank config line", project: "claude-tools =\n", err: "set but empty"},
-		{name: "bad config value fails at parse", project: "claude-tools = Read,Edit\n", err: `unknown tool "Edit"`},
+		{name: "bad config value names its file", project: "claude-tools = Read,Edit\n",
+			err: filepath.Join(projectDirName, configFileName) + `: --claude-tools: unknown tool "Edit"`},
+		{name: "bad flag value names no file", args: []string{"--claude-tools", "Read,Edit"}, project: "claude-tools = Read\n",
+			err: `--claude-tools: unknown tool "Edit"`, noFile: true},
+		{name: "bad value in an overridden layer is never read", args: []string{"--claude-tools", "Read"},
+			project: "claude-tools = Read,Edit\n", want: []string{"Read"}, shown: "Read"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -662,6 +668,9 @@ func TestParseArgs_claudeToolsReachExecutor(t *testing.T) {
 			o, err := parseArgs(append([]string{"--task", "pr-1", "--config-dir", filepath.Join(home, "cfg")}, tc.args...))
 			if tc.err != "" {
 				require.ErrorContains(t, err, tc.err)
+				if tc.noFile {
+					assert.NotContains(t, err.Error(), "parse ")
+				}
 				return
 			}
 			require.NoError(t, err)

@@ -89,7 +89,8 @@ Two roots, and a PR review is where confusing them costs the most:
 | the project config layer `./.revmux/`, and the `--tasks-dir` default | the process working directory |
 
 So cd nowhere, and hand the worktree over as a flag. Once section 4's round passes Step 2's checks, launch by
-SKILL.md Step 4 with the task and run names the preparation returned: background it, keep stdout and stderr
+SKILL.md Step 4 with the task and run names the preparation returned. Run Step 4's `Bash` check first, with
+`--workdir` among the flags. Then background it, keep stdout and stderr
 in separate files, and wait for the run's own completion before reading the report.
 
 ```bash

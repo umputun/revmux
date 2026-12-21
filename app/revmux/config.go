@@ -175,10 +175,15 @@ func parseArgs(args []string) (options, error) {
 	}
 	o.knobOrigins = origins
 
-	// after the INI layers, so a bad value from any layer fails here and `revmux config` shows the
-	// normalized winner rather than the raw text
+	// only the winning value is checked: a bad value in a layer the winner overrides is never read
 	tools, toolsErr := parseClaudeTools(o.ClaudeTools)
 	if toolsErr != nil {
+		switch origins["claude-tools"] {
+		case originProject:
+			return o, fmt.Errorf("parse %s: %w", filepath.Join(layers.project, configFileName), toolsErr)
+		case originUser:
+			return o, fmt.Errorf("parse %s: %w", filepath.Join(layers.user, configFileName), toolsErr)
+		}
 		return o, toolsErr
 	}
 	o.claudeTools, o.ClaudeTools = tools, strings.Join(tools, ",")
