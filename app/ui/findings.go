@@ -48,10 +48,28 @@ var severityRank = map[finding.Severity]int{finding.Critical: 0, finding.Major: 
 // pre-existing and immaterial findings are deliberately not listed: mixing them in would put unranked
 // material above a critical bug. The browser holds no Model reference and must not gain one.
 func newFindings(rep finding.Report, md *mdRenderer) *findingsState {
-	f := &findingsState{rows: slices.Clone(rep.Findings), md: md}
+	f := &findingsState{rows: make([]finding.Finding, 0, len(rep.Findings)), md: md}
+	for _, v := range rep.Findings {
+		f.rows = append(f.rows, f.visible(v))
+	}
 	slices.SortStableFunc(f.rows, func(a, b finding.Finding) int { return f.rank(a.Severity) - f.rank(b.Severity) })
 	f.filter("")
 	return f
+}
+
+// visible returns the finding with its control characters replaced. The names are new slices, since the
+// report they come from is also the one written to stdout.
+func (*findingsState) visible(v finding.Finding) finding.Finding {
+	v.File, v.Title = VisibleText(v.File), VisibleText(v.Title)
+	v.Severity, v.Verdict = finding.Severity(VisibleText(string(v.Severity))), finding.Verdict(VisibleText(string(v.Verdict)))
+	v.Body, v.Fix, v.Reason = VisibleDocument(v.Body), VisibleDocument(v.Fix), VisibleDocument(v.Reason)
+	v.Sources, v.Lenses = slices.Clone(v.Sources), slices.Clone(v.Lenses)
+	for _, names := range [][]string{v.Sources, v.Lenses} {
+		for i := range names {
+			names[i] = VisibleText(names[i])
+		}
+	}
+	return v
 }
 
 // filter narrows the list to findings whose title, file or body carry q, case-insensitively. It holds

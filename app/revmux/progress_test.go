@@ -7,8 +7,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -491,5 +493,37 @@ func TestProgress_finish(t *testing.T) {
 		summary, _, _ := strings.Cut(out.String(), "\n")
 		assert.Equal(t, strings.Index(ev, "──"), strings.Index(summary, "──"),
 			"a stage banner and the closing banner start at one column")
+	})
+}
+
+func TestProgress_controlCharacters(t *testing.T) {
+	const dirty = "x\x1b[2J\x1b]0;title\ay\u009b2J\r\n\tz"
+	leaks := func(s string) bool {
+		return strings.ContainsFunc(ansi.Strip(s), func(r rune) bool { return unicode.IsControl(r) && r != '\n' }) ||
+			strings.Contains(s, "\x1b[2J") || strings.Contains(s, "\x1b]0;")
+	}
+
+	for _, kind := range []pipeline.EventKind{pipeline.EventStage, pipeline.EventAgentStarted, pipeline.EventAgentActivity,
+		pipeline.EventAgentState, pipeline.EventAgentProgress, pipeline.EventAgentDone, pipeline.EventAgentRetried,
+		pipeline.EventAgentDegraded, pipeline.EventDropped, pipeline.EventRateLimit, pipeline.EventRunCanceled} {
+		t.Run(string(kind), func(t *testing.T) {
+			out := (&progress{w: &strings.Builder{}}).line(pipeline.Event{Kind: kind, Agent: "verify " + dirty, Stage: dirty, Text: dirty, At: progressAt})
+			assert.False(t, leaks(out), "%q", out)
+			assert.Contains(t, ansi.Strip(out), "x\uFFFD[2J\uFFFD]0;title\uFFFDy", "the text around the codes stays")
+		})
+	}
+
+	t.Run("roster name keeps its color and column", func(t *testing.T) {
+		spec := prompt.AgentSpec{Name: "a long agent \x1b[2J", Color: "6"}
+		pr := &progress{w: &strings.Builder{}, roster: []prompt.AgentSpec{spec}}
+		assert.Equal(t, "16:02:11 "+spec.Paint("a long agent \uFFFD[2J")+"  reading",
+			pr.line(pipeline.Event{Kind: pipeline.EventAgentActivity, Agent: spec.Name, Text: "reading", At: progressAt}))
+	})
+
+	t.Run("closing summary", func(t *testing.T) {
+		out := &strings.Builder{}
+		(&progress{w: out}).finish(finding.Report{Findings: []finding.Finding{{Severity: finding.Severity(dirty)}}}, nil)
+		assert.False(t, leaks(out.String()), "%q", out.String())
+		assert.Contains(t, out.String(), "1 findings: 1 x\uFFFD[2J")
 	})
 }

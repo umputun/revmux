@@ -27,9 +27,10 @@ type EndedMsg string
 func (m *Model) adopt(l pipeline.Launch) {
 	m.cfg.Profile = l.Profile.Name
 	for _, la := range l.Agents {
-		spec := prompt.AgentSpec{Name: la.Name, Lenses: la.Lenses, Color: la.Color}
+		name := VisibleText(la.Name)
+		spec := prompt.AgentSpec{Name: name, Lenses: la.Lenses, Color: la.Color}
 		if spec.SGR() == "" {
-			spec = prompt.DerivedSpec(la.Name)
+			spec = prompt.DerivedSpec(name)
 		}
 		m.cfg.Roster = append(m.cfg.Roster, spec)
 		m.agents = append(m.agents, &agentState{spec: spec, state: stateWaiting})

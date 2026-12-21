@@ -143,6 +143,19 @@ func TestModel_findingsPane(t *testing.T) {
 	})
 }
 
+func TestNewFindings_keepsLineBreaksAndTabs(t *testing.T) {
+	const doc = "one\r\n\ttwo\x1b\rthree\n"
+	f := newFindings(finding.Report{Findings: []finding.Finding{{Body: doc, Fix: doc, Reason: doc}}}, testMDRenderer())
+	for _, got := range []string{f.rows[0].Body, f.rows[0].Fix, f.rows[0].Reason} {
+		assert.Equal(t, "one\n\ttwo\uFFFD\uFFFDthree\n", got)
+	}
+
+	body := "text\r\n\r\n```go\r\nx()\r\n```\r\n\r\nmore **prose**\r\n"
+	crlf := newFindings(finding.Report{Findings: []finding.Finding{{Title: "t", Body: body}}}, testMDRenderer())
+	lf := newFindings(finding.Report{Findings: []finding.Finding{{Title: "t", Body: strings.ReplaceAll(body, "\r\n", "\n")}}}, testMDRenderer())
+	assert.Equal(t, lf.render(80), crlf.render(80), "windows line breaks lay out as ordinary ones")
+}
+
 // the browser has no cursor: it renders the report and the pane's own scrolling reads it, which is the
 // same scrolling every other pane has.
 func TestFindingsState_scroll(t *testing.T) {
