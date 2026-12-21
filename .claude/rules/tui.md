@@ -1,6 +1,7 @@
 ---
 paths:
   - "app/ui/**"
+  - "app/revmux/attachcmd.go"
 ---
 
 ## TUI — bubbletea model
@@ -18,6 +19,7 @@ The cost of a new package is lower than keeping `app/ui` entangled with OS bound
 When the TUI appears to need OS work, extract it and consume it through a consumer-side interface.
 The input viewer follows that boundary: `package main` captures the files after opening the tty and before
 the pipeline starts, then passes immutable documents through `ModelConfig`.
+An attached view gets them as an `InputsMsg` instead, each time the round changes state.
 
 **The final report is not written from here, and not carried out from here either.**
 `Pipeline.Run` returns it to `package main`, which owns it.
@@ -64,6 +66,8 @@ There is no event channel: the follower sends messages in order, so completion c
   would move as well. The render cache is keyed by tab, so it is reset with the documents.
 - The follower replaces control characters in the text the view prints, and `mdRenderer.clean` drops numeric
   references to them, since glamour decodes `&#27;` into an escape.
+  A reference glamour joins from split text, and a control character in a table link's host name, are caught by
+  `decodesControl`, which sends the document to the inline renderer.
 
 ### Output streams
 
@@ -141,6 +145,7 @@ cover both.
   **Every pane runs a layout pass — `mdRenderer.beginFrame` and a deferred `endFrame`, from `reviewPaneLines` and `inputLinesAt` — and that includes the panes rendering no document at all.**
   `endFrame` is the only place the bound evicts anything: it drops everything the pass that is closing did not read, and only while the cache is over `mdMaxCache`.
   `reset` is the other way an entry leaves, and it is a different thing — the cache key carries the width, so the old entries stay valid and it throws them away anyway, to bound what a resize leaves behind rather than to correct anything.
+  Replaced inputs are the exception: the key names a tab and not its content, so an `InputsMsg` has to reset it.
   Eviction sits at a pass boundary rather than at an insertion because a pass is not made of inserts — the browser re-lays the same report on every repaint, so a pass narrowed to findings it has already rendered is entirely cache hits, and one whose filter matches nothing asks for no document at all.
   Scoping the pass to the two renderers that do render documents is the same hole one level up: the log panes, an agent's scrollback, a verbatim file and an empty tab would run none, so nothing would sweep what the browser left, and an oversized report would stay resident for as long as the reader sat on a log.
   Sweeping on the way **in** rather than on the way out is that hole once more: the first log layout would keep the report as the pass that had just finished, and only a second layout would drop it — and after a completed run with no auto-exit, a keypress can be the last message the model sees.

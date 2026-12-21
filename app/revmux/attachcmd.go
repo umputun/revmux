@@ -40,11 +40,11 @@ func (o runOpts) attach() error {
 	if err != nil {
 		return err
 	}
-	round, err := archive.OpenReader(task.Round{TasksDir: o.opts.TasksDir, Task: o.opts.Task, Run: o.opts.Run})
+	rd, err := archive.OpenReader(task.Round{TasksDir: o.opts.TasksDir, Task: o.opts.Task, Run: o.opts.Run})
 	if err != nil {
 		return fmt.Errorf("open round: %w", err)
 	}
-	defer round.Close()
+	defer rd.Close()
 
 	// not closed here for the reason render gives: bubbletea may still be reading its size
 	tty := o.tty()
@@ -59,7 +59,7 @@ func (o runOpts) attach() error {
 	defer cancel()
 	followed := make(chan error, 1)
 	go func() {
-		followErr := (&follower{round: round, inputs: inputs, send: prog.Send}).run(ctx)
+		followErr := (&follower{round: rd, inputs: inputs, send: prog.Send}).run(ctx)
 		if followErr != nil {
 			prog.Quit()
 		}
@@ -77,8 +77,17 @@ func (o runOpts) attach() error {
 	return nil
 }
 
+//go:generate moq -out mocks/round.go -pkg mocks -skip-ensure -fmt goimports . round:RoundMock
+
+// round is the part of a round the follower reads, satisfied by *archive.Reader.
+type round interface {
+	Next() ([]byte, error)
+	State() (archive.RoundState, error)
+	Report() (finding.Report, error)
+}
+
 type follower struct {
-	round  *archive.Reader
+	round  round
 	inputs func() ([]ui.InputDocument, error)
 	send   func(tea.Msg)
 	state  archive.RoundState

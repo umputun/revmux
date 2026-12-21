@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -104,6 +105,14 @@ func TestModel_end(t *testing.T) {
 func TestModel_notice(t *testing.T) {
 	m := attached(t, NoticeMsg("unreadable event: unexpected end of JSON input"))
 	assert.Contains(t, m.View(), "unreadable event: unexpected end of JSON input")
+
+	long := "decode /Users/someone/dev/project/.revmux/tasks/pr-123/01-initial/findings.json: unexpected end of JSON input"
+	m = feed(t, attached(t), tea.WindowSizeMsg{Width: 60, Height: 30}, NoticeMsg(long))
+	var joined strings.Builder
+	for line := range strings.SplitSeq(ansi.Strip(m.View()), "\n") {
+		joined.WriteString(strings.TrimSpace(line) + " ")
+	}
+	assert.Contains(t, joined.String(), "end of JSON input", "the cause after a long path is wrapped, never clipped")
 }
 
 func TestModel_attachedInputs(t *testing.T) {
@@ -178,6 +187,17 @@ func TestModel_attachedControlReferences(t *testing.T) {
 			}
 		}
 	}
+
+	for _, src := range []string{"~~x &`#27;`[8mhidden~~", "~~&*#27;*[2J~~", "~~&#*27;*[2J~~", "~~&\n#27;[8mhidden~~",
+		"| a |\n|-|\n| <http://a%C2%9B2J.com/> |", "| a |\n|-|\n| ![](http://a%C2%9B2J.com/x.png) |", "| a |\n|-|\n| <http://a%9B2J.com/> |"} {
+		m := attached(t)
+		out := strings.Join(m.md.render(src, 80), "\n")
+		assert.True(t, utf8.ValidString(out), src)
+		assert.False(t, strings.ContainsFunc(ansi.Strip(out), func(r rune) bool { return unicode.IsControl(r) && r != '\n' }), "%q: %q", src, out)
+		assert.NotContains(t, out, "\x1b[8m", src)
+		assert.Regexp(t, `hidden|2J`, ansi.Strip(out), "the text around it stays")
+	}
+	assert.NotContains(t, strings.Join(attached(t).md.render("~~gone &amp; done~~", 80), "\n"), "~~", "an ordinary strikethrough is rendered")
 
 	m := attached(t, InputsMsg{{Name: "scope", Label: "scope", Content: "&#27;[2J &#65;&amp;B [link](http://x/y)", Markdown: true}}, press("i"))
 	assert.Contains(t, ansi.Strip(m.View()), "\uFFFD[2J A&B link")

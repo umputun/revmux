@@ -3,6 +3,7 @@ paths:
   - "app/web/**"
   - "app/archive/reader.go"
   - "app/revmux/webcmd.go"
+  - "app/revmux/attachcmd.go"
 ---
 
 ## Web page — `revmux web`

@@ -340,7 +340,7 @@ func TestModel_combinedLines_launch(t *testing.T) {
 	assert.Empty(t, m.agents[0].lines, "the block belongs to no agent")
 }
 
-func TestModel_launchRows_wrapsAtThePaneWidth(t *testing.T) {
+func TestModel_blockRows_wrapsAtThePaneWidth(t *testing.T) {
 	roots := DisplayRoots{}
 	l := launchFixture()
 	m := feed(t, New(ModelConfig{Roster: roster(), Roots: roots}), tea.WindowSizeMsg{Width: 40, Height: 40},

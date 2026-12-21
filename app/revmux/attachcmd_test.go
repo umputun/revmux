@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/umputun/revmux/app/archive"
 	"github.com/umputun/revmux/app/finding"
 	"github.com/umputun/revmux/app/pipeline"
+	"github.com/umputun/revmux/app/revmux/mocks"
 	"github.com/umputun/revmux/app/task"
 	"github.com/umputun/revmux/app/ui"
 )
@@ -95,12 +98,73 @@ func TestRun_attach(t *testing.T) {
 	assert.Equal(t, archive.RoundActive, state, "closing the view leaves the review running")
 }
 
+func TestRun_attachInterrupted(t *testing.T) {
+	guard := make(chan os.Signal, 1)
+	signal.Notify(guard, syscall.SIGINT)
+	defer signal.Stop(guard)
+
+	r := newRunOpts(t, options{Task: "pr-1", Run: "round-1", TasksDir: taskRoot(t), showAttach: true})
+	ro := r.opts()
+	open, frames, _ := ttyPair(t)
+	ro.openTTY = open
+	code := make(chan int, 1)
+	go func() { code <- run(ro) }()
+	require.Eventually(t, func() bool { return strings.Contains(frames(), "waiting for the first agent") }, 10*time.Second, 20*time.Millisecond)
+
+	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGINT))
+	select {
+	case got := <-code:
+		assert.Equal(t, 0, got)
+	case <-time.After(10 * time.Second):
+		require.Fail(t, "attach did not close on an interrupt")
+	}
+	assert.Empty(t, r.stdout.String())
+	assert.Empty(t, r.stderr.String())
+}
+
+func TestRun_attachIgnoresAutoExit(t *testing.T) {
+	root := taskRoot(t)
+	archived(t, root, pipeline.Event{Kind: pipeline.EventStage, Stage: "find"}, `{"findings":[]}`)
+	r := newRunOpts(t, options{Task: "pr-1", Run: "round-1", TasksDir: root, AutoExit: time.Minute, showAttach: true})
+	ro := r.opts()
+	open, frames, press := ttyPair(t)
+	ro.openTTY = open
+	code := make(chan int, 1)
+	go func() { code <- run(ro) }()
+	require.Eventually(t, func() bool {
+		return strings.Contains(frames(), "q to quit") || strings.Contains(frames(), "closing in")
+	},
+		10*time.Second, 20*time.Millisecond)
+	assert.NotContains(t, frames(), "closing in")
+	require.NoError(t, press("q"))
+	assert.Equal(t, 0, <-code)
+}
+
+func TestFollower_lastEventComesWithTheFinalState(t *testing.T) {
+	var written []byte
+	rd := &mocks.RoundMock{
+		StateFunc: func() (archive.RoundState, error) {
+			written = []byte(`{"kind":"agent_done","agent":"bugs"}` + "\n")
+			return archive.RoundReported, nil
+		},
+		NextFunc:   func() ([]byte, error) { return written, nil },
+		ReportFunc: func() (finding.Report, error) { return finding.Report{}, nil },
+	}
+	f, sent := follow(t, taskRoot(t))
+	f.round = rd
+	require.NoError(t, f.run(t.Context()))
+	require.Len(t, *sent, 3)
+	assert.Equal(t, ui.EventsMsg{{Kind: pipeline.EventAgentDone, Agent: "bugs"}}, (*sent)[1])
+	assert.IsType(t, ui.CompletedMsg{}, (*sent)[2])
+}
+
 func TestFollower_poll(t *testing.T) {
 	start := pipeline.Event{Kind: pipeline.EventStage, Stage: "find"}
 
 	t.Run("a finished round", func(t *testing.T) {
 		root := taskRoot(t)
-		archived(t, root, start, `{"findings":[{"title":"a\u001b[2Jb","body":"one\n\ttwo","sources":["x\u001b"]}]}`)
+		archived(t, root, start, `{"findings":[{"title":"a\u001b[2Jb","file":"f\u001b","body":"one\n\ttwo\u001b","fix":"x\u001b\n","reason":"r\u001b\n",`+
+			`"severity":"major\u001b","verdict":"confirmed\u001b","sources":["x\u001b"],"lenses":["l\u001b"]}]}`)
 		f, sent := follow(t, root)
 		require.NoError(t, f.run(t.Context()))
 
@@ -109,7 +173,8 @@ func TestFollower_poll(t *testing.T) {
 		assert.Equal(t, ui.EventsMsg{start}, (*sent)[1])
 		done, ok := (*sent)[2].(ui.CompletedMsg)
 		require.True(t, ok)
-		assert.Equal(t, []finding.Finding{{Title: "a\uFFFD[2Jb", Body: "one\n\ttwo", Sources: []string{"x\uFFFD"}}}, done.Report.Findings)
+		assert.Equal(t, []finding.Finding{{Title: "a\uFFFD[2Jb", File: "f\uFFFD", Body: "one\n\ttwo\uFFFD", Fix: "x\uFFFD\n",
+			Reason: "r\uFFFD\n", Severity: "major\uFFFD", Verdict: "confirmed\uFFFD", Sources: []string{"x\uFFFD"}, Lenses: []string{"l\uFFFD"}}}, done.Report.Findings)
 	})
 
 	t.Run("an unreadable report", func(t *testing.T) {
@@ -148,12 +213,13 @@ func TestFollower_poll(t *testing.T) {
 
 func TestFollower_events(t *testing.T) {
 	f, sent := follow(t, taskRoot(t))
-	f.events([]byte(`{"kind":"agent_activity","agent":"b\u001bu\ngs","text":"a\u001b]0;x\u0007b"}` + "\n" + `{"kind":` + "\n" +
+	f.events([]byte(`{"kind":"agent_activity","agent":"b\u001bu\ngs","text":"a\u001b]0;x\u0007b"}` + "\n" + `{"kind":"stage","stage":"fi\u001bnd"}` + "\n" + `{"kind":` + "\n" +
 		`{"kind":"resolved","launch":{"agents":[{"name":"i\nmpl"}]}}` + "\n"))
 
 	require.Len(t, *sent, 2)
 	assert.Equal(t, ui.EventsMsg{
 		{Kind: pipeline.EventAgentActivity, Agent: "b\uFFFDu\uFFFDgs", Text: "a\uFFFD]0;x\uFFFDb"},
+		{Kind: pipeline.EventStage, Stage: "fi\uFFFDnd"},
 		{Kind: pipeline.EventResolved, Launch: &pipeline.Launch{Agents: []pipeline.LaunchAgent{{Name: "i\uFFFDmpl"}}}},
 	}, (*sent)[0])
 	assert.Contains(t, (*sent)[1], "unreadable event")

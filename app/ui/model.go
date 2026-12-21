@@ -205,7 +205,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		})
 		return m, nil
 	case NoticeMsg:
-		m.combined.push(combinedEntry{at: m.now, text: string(msg)})
+		m.combined.push(combinedEntry{at: m.now, block: []string{string(msg)}})
 		return m, nil
 	case InputsMsg:
 		m.keepInputPlace(func() {
@@ -287,7 +287,7 @@ func (m *Model) apply(ev pipeline.Event) {
 			m.adopt(*ev.Launch)
 		}
 		for _, rows := range m.cfg.Roots.Items(*ev.Launch) {
-			m.combined.push(combinedEntry{at: ev.At, launch: rows})
+			m.combined.push(combinedEntry{at: ev.At, block: rows})
 		}
 		return
 	}
@@ -483,11 +483,11 @@ func (a *agentState) push(line combinedEntry) {
 	}
 }
 
-// finished reports whether this agent has reached a state it will not leave.
+// finished reports whether this agent ended on its own, done or degraded.
 func (a *agentState) finished() bool { return a.state == stateDone || a.state == stateDegraded }
 
 // runtime is how long this agent ran: from its own first event to its own last one once it has finished,
-// and to the newest event time anywhere in the run while it is still going. Both halves matter and the
+// and to the newest event time anywhere in the run while it is still going or was stopped. Both halves matter and the
 // obvious implementation gets one wrong — see .claude/rules/tui.md. It reads no clock, by the same rule.
 func (a *agentState) runtime(now time.Time) string {
 	end := a.updated
