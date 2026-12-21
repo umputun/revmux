@@ -39,3 +39,7 @@
 # a container that is itself the isolation boundary sets danger-full-access, because codex's own
 # bubblewrap sandbox needs user namespaces and every command fails before it runs without them
 # codex-sandbox = read-only
+
+# tools claude agents may call, comma-separated, from Bash, Read, Grep, Glob, WebFetch, WebSearch.
+# Read is required. A caller whose reviewer must not run commands or reach the network sets Read,Grep,Glob
+# claude-tools = Bash,Read,Grep,Glob,WebFetch,WebSearch

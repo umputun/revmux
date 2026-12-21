@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -70,6 +71,7 @@ type options struct {
 	AutoExit      time.Duration `long:"auto-exit" ini-name:"auto-exit" default:"0s" description:"close the terminal UI this long after the report arrives; 0 never closes it"`
 	Profile       string        `long:"profile" ini-name:"profile" default:"comprehensive" description:"profile naming the roster to run"`
 	CodexSandbox  string        `long:"codex-sandbox" ini-name:"codex-sandbox" choice:"read-only" choice:"workspace-write" choice:"danger-full-access" default:"read-only" description:"sandbox codex agents run their commands under"`
+	ClaudeTools   string        `long:"claude-tools" ini-name:"claude-tools" default:"Bash,Read,Grep,Glob,WebFetch,WebSearch" description:"comma-separated tools claude agents may call"`
 
 	ConfigDir    string `long:"config-dir" no-ini:"true" description:"directory holding the config file and the prompt tree"`
 	Init         bool   `long:"init" no-ini:"true" description:"materialize the resolved prompt tree and a config template into ./.revmux/"`
@@ -109,6 +111,8 @@ type reviewContext struct {
 	Profile  string
 	Context  string
 	WorkDir  string
+
+	ClaudeTools []string
 
 	// set only when the round carries no non-empty profile of its own and the project layer has one.
 	// Profile then names this run's snapshot rather than a path outside the round, so the archive
@@ -314,6 +318,7 @@ func (o options) executorOpts(rc reviewContext, clk executor.Clock) executor.Opt
 		IdleTimeout:    o.IdleTimeout,
 		HardTimeout:    o.HardTimeout,
 		CodexSandbox:   o.CodexSandbox,
+		ClaudeTools:    rc.ClaudeTools,
 		WorkDir:        rc.WorkDir,
 		PreserveAPIKey: o.PreserveAPIKey,
 		Clock:          clk,
@@ -350,6 +355,10 @@ func (o options) resolveContext() (reviewContext, error) {
 	if err := o.checkNames(); err != nil {
 		return reviewContext{}, err
 	}
+	tools, err := o.claudeTools()
+	if err != nil {
+		return reviewContext{}, err
+	}
 
 	dir, err := o.taskDir()
 	if err != nil {
@@ -360,7 +369,7 @@ func (o options) resolveContext() (reviewContext, error) {
 	}
 
 	input := filepath.Join(dir, o.Run, task.InputDir)
-	rc := reviewContext{TaskDir: dir, InputDir: input}
+	rc := reviewContext{TaskDir: dir, InputDir: input, ClaudeTools: tools}
 	if rc.Scope, err = o.contextFile(filepath.Join(input, task.ScopeFile)); err != nil {
 		return reviewContext{}, err
 	}
@@ -508,6 +517,36 @@ func (o options) workDir() (string, error) {
 		return "", fmt.Errorf("workdir %s is not a directory", dir)
 	}
 	return dir, nil
+}
+
+// claudeToolSet is the closed vocabulary of --claude-tools. Edit, Write and Task stay out: a reviewer
+// that can change the tree or fan out on its own breaks what the review stands for.
+var claudeToolSet = []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch"}
+
+// claudeTools parses --claude-tools into a list with no duplicates. An unknown name is an error rather
+// than a pass-through, so a typo cannot silently leave a reviewer with fewer tools than intended. An
+// empty value returns nil, which the executor reads as its default list.
+func (o options) claudeTools() ([]string, error) {
+	if strings.TrimSpace(o.ClaudeTools) == "" {
+		return nil, nil
+	}
+	var out []string
+	for part := range strings.SplitSeq(o.ClaudeTools, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if !slices.Contains(claudeToolSet, part) {
+			return nil, fmt.Errorf("--claude-tools: unknown tool %q, want some of %s", part, strings.Join(claudeToolSet, ","))
+		}
+		if !slices.Contains(out, part) {
+			out = append(out, part)
+		}
+	}
+	if !slices.Contains(out, "Read") {
+		return nil, fmt.Errorf("--claude-tools %q: a reviewer needs at least Read", o.ClaudeTools)
+	}
+	return out, nil
 }
 
 // checkNames rejects a task or run name before it is joined into any path, through task.CheckName, the

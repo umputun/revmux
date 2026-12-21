@@ -59,6 +59,9 @@ func NarrationContract(schema json.RawMessage) string {
 		"- One line at a time, under a dozen words, and never a summary of what you already said.\n"
 }
 
+// DefaultClaudeTools is the --tools allowlist when the caller sets none.
+var DefaultClaudeTools = []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch"}
+
 // args builds the invocation. The three context-trimming flags — the --tools allowlist,
 // --strict-mcp-config with no --mcp-config, and --setting-sources project — cut what a reviewer
 // carries before it reads anything, and they reach only this child. --tools is variadic, so it must
@@ -71,12 +74,16 @@ func NarrationContract(schema json.RawMessage) string {
 // measured killing synthesis twice at 120s while it merged 39 findings. The deltas are the only liveness
 // there is in that window; the narration contract cannot reach into a tool call the model is composing.
 func (c *Claude) args(req Request) []string {
+	tools := c.opts.ClaudeTools
+	if len(tools) == 0 {
+		tools = DefaultClaudeTools
+	}
 	argv := []string{
 		"--print",
 		"--output-format", "stream-json",
 		"--verbose",
 		"--permission-mode", "auto",
-		"--tools=Bash,Read,Grep,Glob,WebFetch,WebSearch",
+		"--tools=" + strings.Join(tools, ","),
 		"--strict-mcp-config",
 		"--setting-sources", "project",
 		"--disable-slash-commands",

@@ -151,6 +151,7 @@ func TestParseArgs_knobOriginsNameTheWinningLayer(t *testing.T) {
 		"auto-exit":       originDefault,
 		"verify-group-by": originDefault,
 		"codex-sandbox":   originDefault,
+		"claude-tools":    originDefault,
 	}
 	assert.Equal(t, want, o.knobOrigins)
 	assert.Len(t, o.knobOrigins, len(knobNames()), "every knob reports an origin")
@@ -306,7 +307,35 @@ func TestKnobNames_iniNameMatchesLongName(t *testing.T) {
 		assert.NotEmpty(t, f.Tag.Get("default"), "field %s: a knob with no default resolves to a zero value", f.Name)
 	}
 	assert.Equal(t, []string{"idle-timeout", "hard-timeout", "stagger-delay", "max-parallel",
-		"verify-groups", "verify-group-by", "tasks-dir", "auto-exit", "profile", "codex-sandbox"}, knobNames())
+		"verify-groups", "verify-group-by", "tasks-dir", "auto-exit", "profile", "codex-sandbox", "claude-tools"}, knobNames())
+}
+
+func TestOptions_claudeTools(t *testing.T) {
+	tests := []struct {
+		name, in string
+		want     []string
+		err      string
+	}{
+		{name: "default", in: "Bash,Read,Grep,Glob,WebFetch,WebSearch", want: executor.DefaultClaudeTools},
+		{name: "read only", in: "Read,Grep,Glob", want: []string{"Read", "Grep", "Glob"}},
+		{name: "spaces and duplicates", in: " Read , Grep,Read,, Glob ", want: []string{"Read", "Grep", "Glob"}},
+		{name: "unknown tool", in: "Read,Edit", err: `unknown tool "Edit"`},
+		{name: "case matters", in: "read", err: `unknown tool "read"`},
+		{name: "empty means the executor default", in: " ", want: nil},
+		{name: "only commas", in: ",,", err: "at least Read"},
+		{name: "no read", in: "Grep,Glob", err: "at least Read"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := options{ClaudeTools: tc.in}.claudeTools()
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestResolveContext_shapes(t *testing.T) {
@@ -569,9 +598,9 @@ func TestOptions_executorOpts(t *testing.T) {
 	clk := &mocks.ClockMock{}
 	o := options{IdleTimeout: time.Minute, HardTimeout: time.Hour, PreserveAPIKey: true, WorkDir: "/ignored", CodexSandbox: "danger-full-access"}
 
-	got := o.executorOpts(reviewContext{WorkDir: "/resolved"}, clk)
+	got := o.executorOpts(reviewContext{WorkDir: "/resolved", ClaudeTools: []string{"Read"}}, clk)
 	assert.Equal(t, executor.Opts{IdleTimeout: time.Minute, HardTimeout: time.Hour, CodexSandbox: "danger-full-access",
-		WorkDir: "/resolved", PreserveAPIKey: true, Clock: clk}, got,
+		ClaudeTools: []string{"Read"}, WorkDir: "/resolved", PreserveAPIKey: true, Clock: clk}, got,
 		"the subprocess runs where {{WORKDIR}} points, never where the raw flag does")
 }
 

@@ -148,6 +148,7 @@
               <tr><td>--tasks-dir=&lt;dir&gt;</td><td>./.revmux/tasks</td><td class="prose">root directory holding task directories. Also a config key</td></tr>
               <tr><td>--auto-exit=&lt;d&gt;</td><td>0s</td><td class="prose">close the terminal UI this long after the report arrives; 0 never closes it. Also a config key</td></tr>
               <tr><td>--codex-sandbox=&lt;mode&gt;</td><td>read-only</td><td class="prose">sandbox codex agents run their commands under: read-only, workspace-write or danger-full-access. danger-full-access is for a container that is itself the isolation boundary, where codex&#39;s own bubblewrap sandbox cannot start. Also a config key</td></tr>
+              <tr><td>--claude-tools=&lt;a,b&gt;</td><td>Bash,Read,Grep,Glob,WebFetch,WebSearch</td><td class="prose">tools claude agents may call, from that same set; Read is required, an unknown name is a startup error. Also a config key</td></tr>
               <tr><td>--profile=&lt;name&gt;</td><td>comprehensive</td><td class="prose">profile naming the roster to run. Also a config key</td></tr>
               <tr><td>--config-dir=&lt;dir&gt;</td><td>~/.config/revmux</td><td class="prose">directory holding the config file and the prompt tree</td></tr>
               <tr><td>--init</td><td></td><td class="prose">materialize the resolved prompt tree and a config template into <code>./.revmux/</code></td></tr>
@@ -159,7 +160,7 @@
 
         <h2 id="knobs">Config keys <a class="anchor" href="#knobs">#</a></h2>
         <p>
-          The nine runtime knobs above also read from <code>./.revmux/config</code> and
+          The eleven runtime knobs above also read from <code>./.revmux/config</code> and
           <code>~/.config/revmux/config</code>, under the same name as the flag, in INI format. Command line
           wins, then project, then user, then the default, merged per key. Every other flag is command line
           only.
@@ -179,6 +180,7 @@
               <tr><td>tasks-dir</td><td>./.revmux/tasks</td><td class="prose">root directory holding task directories</td></tr>
               <tr><td>auto-exit</td><td>0s</td><td class="prose">close the terminal UI this long after the report arrives; 0 never closes it</td></tr>
               <tr><td>codex-sandbox</td><td>read-only</td><td class="prose">sandbox codex agents run their commands under: read-only, workspace-write or danger-full-access. danger-full-access is for a container that is itself the isolation boundary, where codex&#39;s own bubblewrap sandbox cannot start</td></tr>
+              <tr><td>claude-tools</td><td>Bash,Read,Grep,Glob,WebFetch,WebSearch</td><td class="prose">tools claude agents may call, comma-separated; Read is required</td></tr>
               <tr><td>profile</td><td>comprehensive</td><td class="prose">profile naming the roster to run</td></tr>
             </tbody>
           </table>

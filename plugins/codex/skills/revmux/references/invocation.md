@@ -681,6 +681,7 @@ These also read from the config file, under the same name as the flag:
 | `--tasks-dir=<dir>` | `tasks-dir` | `./.revmux/tasks` | root directory holding task directories |
 | `--auto-exit=<d>` | `auto-exit` | `0s` | close the TUI this long after the report arrives; `0` waits for the reader to quit with `q` or `ctrl+c` |
 | `--codex-sandbox=<mode>` | `codex-sandbox` | `read-only` | sandbox codex agents run their commands under: `read-only`, `workspace-write` or `danger-full-access`. `danger-full-access` is for a container that is itself the isolation boundary, where codex's own bubblewrap sandbox cannot start |
+| `--claude-tools=<a,b>` | `claude-tools` | `Bash,Read,Grep,Glob,WebFetch,WebSearch` | tools claude agents may call, from that same set. `Read` is required, and an unknown name is a startup error. `Read,Grep,Glob` gives a reviewer that cannot run commands or reach the network |
 | `--profile=<name>` | `profile` | `comprehensive` | profile naming the roster to run |
 
 `--task` and `--run` are not config keys: a config file naming the round to write would make the same
