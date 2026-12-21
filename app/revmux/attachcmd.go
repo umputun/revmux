@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -51,10 +54,15 @@ func (o runOpts) attach() error {
 	}
 	prog := tea.NewProgram(ui.New(ui.ModelConfig{
 		Attached: true, Output: tty, Task: o.opts.Task, Run: o.opts.Run, Roots: o.displayRoots(),
-	}), tea.WithInput(tty), tea.WithOutput(tty), tea.WithAltScreen())
+	}), tea.WithInput(tty), tea.WithOutput(tty), tea.WithAltScreen(), tea.WithoutSignalHandler())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// bubbletea's own handler shuts down on SIGINT without waiting for its input loop, which may still read
+	// the cancel reader's pipe as it is closed. Quit waits for the loop.
+	interrupted, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(interrupted, prog.Quit)
 	followed := make(chan error, 1)
 	go func() {
 		followErr := (&follower{round: rd, inputs: inputs, send: prog.Send}).run(ctx)
@@ -69,7 +77,7 @@ func (o runOpts) attach() error {
 	if followErr := <-followed; followErr != nil {
 		return fmt.Errorf("follow round: %w", followErr)
 	}
-	if runErr != nil && !errors.Is(runErr, tea.ErrInterrupted) {
+	if runErr != nil {
 		return fmt.Errorf("terminal ui: %w", runErr)
 	}
 	return nil
