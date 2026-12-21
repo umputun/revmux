@@ -1,0 +1,65 @@
+{{define "top" -}}
+<header id="top" class="top"{{if .Swap}} hx-swap-oob="true"{{end}}>
+<h1>{{.Task}} <span>{{.Run}}</span></h1>
+<dl>
+{{if .Profile}}<div><dt>Profile</dt><dd>{{.Profile}}</dd></div>{{end}}
+{{if ne .State "pending"}}<div><dt>Elapsed</dt><dd>{{.Elapsed}}</dd></div>{{end}}
+{{if .Severities}}<div><dt>Findings</dt><dd>{{range .Severities}}<em class="sev {{.Name}}">{{.Count}} {{or .Name "unlabeled"}}</em> {{end}}{{if eq .State "active"}}so far{{else if or (ne .State "reported") .ReportErr}}raised{{end}}</dd></div>
+{{else if and (eq .State "reported") (not .ReportErr)}}<div><dt>Findings</dt><dd>none</dd></div>{{end}}
+</dl>
+<p class="state {{.State}}"><span>{{if eq .State "pending"}}Waiting{{else if eq .State "active"}}Reviewing{{with .Stage}}: {{.}}{{end}}{{else if eq .State "reported"}}Finished{{else}}Ended without a report{{end}}</span></p>
+{{range .Errors}}<p class="error">{{.}}</p>{{end}}
+</header>
+{{- end}}
+
+{{define "board" -}}
+<div id="board"{{if .Swap}} hx-swap-oob="true"{{end}}>
+{{with .Board}}{{if .Rows}}
+<div class="row head"><span>Agent</span><span>State</span><span class="num">Time</span><svg class="axis" aria-hidden="true">{{range .Stages}}<text x="{{.X}}" y="14">{{.Name}}</text>{{end}}</svg><span class="last">Last activity</span></div>
+{{$edges := .Edges}}{{range $i, $row := .Rows}}<a id="agent-{{$i}}" class="row" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}><b class="{{.Class}}">{{.Name}}</b><span class="{{.State}}">{{.State}}</span><span class="num">{{.Time}}</span><svg class="track {{.Class}}" viewBox="0 0 1000 20" preserveAspectRatio="none" aria-hidden="true"><path class="edge" d="{{$edges}}"/>{{if .Width}}<rect x="{{.X}}" y="3" width="{{.Width}}" height="14"/><path class="mark" d="{{.Marks}}"/>{{end}}</svg><span class="last">{{if .Tool}}{{.Last}}{{else}}{{inline .Last}}{{end}}</span></a>
+{{end}}{{end}}{{end}}</div>
+{{- end}}
+
+{{define "tabs" -}}
+<nav id="tabs" class="tabs"{{if .Swap}} hx-swap-oob="true"{{end}}>
+{{range .Tabs}}<a id="{{.ID}}" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}{{if .Counted}} <i>{{.Count}}</i>{{end}}</a>
+{{end}}</nav>
+{{- end}}
+
+{{define "entries" -}}
+{{range .Entries}}{{if .Launch}}<li class="launch"><time>{{stamp .At}}</time><pre>{{range .Launch}}{{range .}}{{.}}
+{{end}}{{end}}</pre></li>
+{{else if eq .Kind "stage"}}<li class="stage"><time>{{stamp .At}}</time><span>{{inline .Text}}</span></li>
+{{else}}<li><time>{{stamp .At}}</time><b class="{{.Class}}">{{.Agent}}</b><span class="{{.Kind}}">{{if eq .Kind "tool"}}{{.Text}}{{else}}{{inline .Text}}{{end}}</span></li>
+{{end}}{{end}}
+{{- end}}
+
+{{define "poller" -}}
+<div id="poller" hx-get="{{.Poll}}" hx-trigger="every {{.Every}}ms" hx-swap="outerHTML"></div>
+{{- end}}
+
+{{define "findings" -}}
+{{if .ReportErr}}<p class="notice">{{.ReportErr}}</p>
+{{else}}{{range .Degraded}}<p class="notice">{{.}} did not report, so this review is missing its findings.</p>
+{{end}}{{if .Groups}}<div class="report">
+<nav class="index">{{range .Groups}}<h2 class="sev {{.Severity}}">{{.Severity.Heading}} <i>{{len .Items}}</i></h2>
+{{range .Items}}<a href="#{{.ID}}">{{inline .Title}}</a>
+{{end}}{{end}}</nav>
+<section>{{range .Groups}}{{$sev := .Severity}}{{range .Items}}<article id="{{.ID}}">
+<h3>{{inline .Title}}</h3>
+<p class="place"><em class="sev {{$sev}}">{{$sev.Heading}}</em> <code>{{.Location}}</code></p>
+{{.Body}}
+{{if .Fix}}<div class="fix"><h4>Fix</h4>{{.Fix}}</div>{{end}}
+{{if .Reason}}<div class="reason"><h4>Verifier</h4>{{.Reason}}</div>{{end}}
+<dl><div><dt>Raised by</dt><dd>{{range $i, $s := .Sources}}{{if $i}}, {{end}}<b class="{{$s.Class}}">{{$s.Name}}</b>{{end}}</dd></div><div><dt>Confidence</dt><dd>{{.Confidence}}</dd></div>{{if .Verdict}}<div><dt>Verdict</dt><dd>{{.Verdict}}</dd></div>{{end}}</dl>
+</article>
+{{end}}{{end}}</section>
+</div>
+{{else}}<p class="notice">No findings.</p>{{end}}{{end}}
+{{- end}}
+
+{{define "document" -}}
+<div class="document"><p class="path">{{.Path}}</p>
+{{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}
+{{if .HTML}}{{.HTML}}{{else if .Text}}<pre>{{.Text}}</pre>{{end}}</div>
+{{- end}}

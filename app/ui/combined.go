@@ -18,6 +18,7 @@ type combinedEntry struct {
 	agent string
 	text  string
 	at    time.Time
+	block []string // a launch block item or a notice, laid out under the timestamp with no agent column
 }
 
 // combinedState is the interleaved compact log behind tab 0.
@@ -42,6 +43,10 @@ func (m Model) combinedLines() []string {
 	}
 	out := make([]string, 0, len(m.combined.entries))
 	for _, e := range m.combined.entries {
+		if e.block != nil {
+			out = append(out, m.blockRows(e)...)
+			continue
+		}
 		head := m.style.muted.Render(e.at.Format(timeFormat)) + " " + m.prefix(e.agent)
 		if e.agent == "" {
 			// a stage change is the coarsest thing that happens in a run and the one line worth finding
@@ -50,6 +55,22 @@ func (m Model) combinedLines() []string {
 			continue
 		}
 		out = append(out, m.textRows(head, e.agent, e.text)...)
+	}
+	return out
+}
+
+// blockRows wraps a launch item or a notice to the pane rather than leaving it to the clip, which would cut a path
+// off at the filename with no way to scroll to it.
+func (m Model) blockRows(e combinedEntry) []string {
+	stamp := e.at.Format(timeFormat) + " "
+	indent := strings.Repeat(" ", lipgloss.Width(stamp))
+	out := make([]string, 0, len(e.block))
+	for i, row := range e.block {
+		head := indent
+		if i == 0 {
+			head = m.style.muted.Render(stamp)
+		}
+		out = append(out, Wrap(head, row, m.view.width())...)
 	}
 	return out
 }
@@ -69,24 +90,13 @@ func (m Model) textRows(head, agent, text string) []string {
 	}
 	body := strings.TrimLeftFunc(text, unicode.IsSpace)
 	lead := text[:len(text)-len(body)]
-	painted := inline{codeOn: ansiUnderlineOn, codeOff: ansiUnderlineOff}.render(body)
-	rows := Wrap(head, lead+seq+painted+ansiCodeOff, m.view.width())
-	indent := strings.Repeat(" ", lipgloss.Width(head))
-	open := seq
+	md := inline{codeOn: ansiUnderlineOn, codeOff: ansiUnderlineOff}
+	rows := Wrap(head, lead+seq+md.render(body)+ansiCodeOff, m.view.width())
+	rows = md.closeRows(rows, lipgloss.Width(head), seq)
 	for i, r := range rows {
-		if i > 0 {
-			r = indent + open + strings.TrimPrefix(r, indent)
-		}
-		open = seq
-		for _, span := range [][2]string{{ansiUnderlineOn, ansiUnderlineOff}, {ansiBoldOn, ansiBoldOff}} {
-			if strings.LastIndex(r, span[0]) > strings.LastIndex(r, span[1]) {
-				open, r = open+span[0], r+span[1]
-			}
-		}
 		if !strings.HasSuffix(r, ansiCodeOff) {
-			r += ansiCodeOff
+			rows[i] = r + ansiCodeOff
 		}
-		rows[i] = r
 	}
 	return rows
 }

@@ -65,6 +65,10 @@ func (m Model) reviewMaxScroll(tab int) int {
 	return max(0, len(m.reviewPaneLines(tab))-m.paneHeight())
 }
 
+func (m Model) inputMaxScroll(tab int) int {
+	return max(0, len(m.inputLinesAt(tab))-m.paneHeight())
+}
+
 // tabBar names every pane, the focused one accented and marked. The browser is keyed f rather than by
 // its number: it appears only once the report has arrived, so a fixed digit would name nothing for
 // most of the run.

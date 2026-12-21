@@ -85,7 +85,7 @@ func (m Model) stateStyle(state string) lipgloss.Style {
 		return m.style.ok
 	case stateRetrying, stateLimited:
 		return m.style.warn
-	case stateDegraded:
+	case stateDegraded, stateStopped:
 		return m.style.bad
 	case stateRunning:
 		return m.style.run

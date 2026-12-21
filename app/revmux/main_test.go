@@ -454,6 +454,13 @@ func TestRun_review(t *testing.T) {
 		assert.Equal(t, 2, r.attempts(), "one launch plus one retry, then the run stops")
 	})
 
+	t.Run("an error quoting an agent prints its control characters visibly", func(t *testing.T) {
+		r := newRunOpts(t, base(t))
+		ro := r.opts()
+		assert.Equal(t, 2, ro.fail(errors.New("codex failed: x\x1b[2J\x1b]0;title\a\nsecond line")))
+		assert.Equal(t, "error: codex failed: x\uFFFD[2J\uFFFD]0;title\uFFFD\nsecond line\n", r.stderr.String())
+	})
+
 	// both renderings, because base() asks for markdown and the default path would otherwise go
 	// untested — a report that cannot reach the caller must fail the run whichever shape it was in
 	for _, tc := range []struct {
@@ -716,6 +723,14 @@ func TestRunOpts_tty(t *testing.T) {
 	})
 }
 
+func TestRunOpts_displayRoots(t *testing.T) {
+	cwd, err := os.Getwd()
+	require.NoError(t, err)
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	assert.Equal(t, ui.DisplayRoots{CWD: cwd, Home: home}, runOpts{}.displayRoots())
+}
+
 func TestRunOpts_render(t *testing.T) {
 	roster := []prompt.AgentSpec{{Name: "bugs", Color: "6"}}
 
@@ -823,7 +838,7 @@ func TestRunOpts_render(t *testing.T) {
 		ro := r.opts()
 		open, _, press := ttyPair(t)
 		ro.openTTY = open
-		holdKey(t, press, "q")
+		holdKey(t, press)
 
 		finished(t, ro, finding.Report{Findings: []finding.Finding{{Title: "unchecked error"}}}, nil, nil)
 		assert.Empty(t, r.stdout.String(), "the browser renders the report, it does not write it")
@@ -861,7 +876,7 @@ func TestRun_reportWrittenOnce(t *testing.T) {
 			assert.True(t, snapshotted.Load(), "the tty snapshot must finish before the first review process starts")
 			return newRunner(spec)
 		}
-		holdKey(t, press, "q")
+		holdKey(t, press)
 
 		assert.Equal(t, 1, run(ro))
 		out := r.stdout.String()
@@ -963,7 +978,7 @@ func TestRun_ttyGate(t *testing.T) {
 		ro := r.opts()
 		open, _, press := ttyPair(t)
 		ro.openTTY = open
-		holdKey(t, press, "q")
+		holdKey(t, press)
 
 		out := redirected(t, ro)
 
@@ -1045,7 +1060,7 @@ func ttyPair(t *testing.T) (open func() (*os.File, error), frames func() string,
 		}
 }
 
-// holdKey presses one key on the pty until the test is over, which is how a test closes the findings
+// holdKey presses q on the pty until the test is over, which is how a test closes the findings
 // browser. A single press cannot: q is inert until the report reaches the browser, and the report is
 // handed over by the same call the test is blocked in, so the one press that would work has to land
 // after it.
@@ -1054,7 +1069,7 @@ func ttyPair(t *testing.T) (open func() (*os.File, error), frames func() string,
 // the program, and the pty is torn down by ttyPair's cleanup around the same time — so a write that
 // lands in that window fails with EIO, and asserting on it would turn the shutdown this is driving
 // into a failure whose timing is what decides it.
-func holdKey(t *testing.T, press func(string) error, k string) {
+func holdKey(t *testing.T, press func(string) error) {
 	t.Helper()
 	stop, wg := make(chan struct{}), &sync.WaitGroup{}
 	wg.Add(1)
@@ -1066,7 +1081,7 @@ func holdKey(t *testing.T, press func(string) error, k string) {
 			case <-stop:
 				return
 			case <-time.After(20 * time.Millisecond):
-				if err := press(k); err != nil {
+				if err := press("q"); err != nil {
 					return
 				}
 			}
@@ -1090,6 +1105,7 @@ func TestRunOpts_runnerFactory(t *testing.T) {
 			{"claude", pipeline.RunnerSpec{Executor: "claude"}, &executor.Claude{}},
 			{"codex", pipeline.RunnerSpec{Executor: "codex"}, &executor.Codex{}},
 			{"agy", pipeline.RunnerSpec{Executor: "agy"}, &executor.Agy{}},
+			{"opencode", pipeline.RunnerSpec{Executor: "opencode"}, &executor.Opencode{}},
 			{"empty defaults to claude", pipeline.RunnerSpec{}, &executor.Claude{}},
 		}
 
@@ -1110,7 +1126,8 @@ func TestRunOpts_runnerFactory(t *testing.T) {
 			name, origin, executor string
 			want                   time.Duration
 		}{
-			{name: "agy on the default", origin: originDefault, executor: "agy", want: agyIdleTimeout},
+			{name: "agy on the default", origin: originDefault, executor: "agy", want: quietIdleTimeout},
+			{name: "opencode on the default", origin: originDefault, executor: "opencode", want: quietIdleTimeout},
 			{name: "claude on the default", origin: originDefault, executor: "claude", want: 2 * time.Minute},
 			{name: "codex on the default", origin: originDefault, executor: "codex", want: 2 * time.Minute},
 			{name: "agy with a flag", origin: originFlag, executor: "agy", want: 2 * time.Minute},
@@ -1144,7 +1161,7 @@ func TestRunOpts_runnerFactory(t *testing.T) {
 				require.NoError(t, err)
 
 				assert.Equal(t, []time.Duration{tt.want}, armed)
-				if tt.executor == "agy" {
+				if tt.executor == "agy" || tt.executor == "opencode" {
 					assert.Contains(t, info, "idle timeout: "+tt.want.String())
 				}
 			})

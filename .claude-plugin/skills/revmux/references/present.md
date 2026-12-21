@@ -1,8 +1,11 @@
 # Presenting a run — the turn the user answers
 
+**Contents:** the one law of detail, the code-review skeleton, tags and the outcome table, the triage
+skeleton, the decision block, the question.
+
 Read this when the report is parsed and the turn is about to be written, not before.
 It is the whole of presentation for both review shapes.
-`SKILL.md` Step 6 and `references/triage.md` section 5 add the recommendation tables and nothing else.
+The code-review tag format and outcome table are below; `references/triage.md` section 5 adds its own table.
 
 **The turn is a decision brief. It is not the record.**
 The record already exists — `report.md` and `findings.json` in the round directory — so nothing is lost
@@ -35,6 +38,39 @@ Never show in full a body the reader will not act on.
 5. **`open_questions`, `pre_existing`, `immaterial`, `rejected`** — their own short sections, one line per entry,
    kept out of the counts.
 6. **The decision block, then the question** — below.
+
+## Code review: tags and the outcome table
+
+This section is for a code review. A triage has neither severities of that kind nor these outcomes.
+
+**Tag every finding with its surface and severity in one bracket before the title:** `[code, minor]`.
+The first value is the surface: `code` for executable logic, `comments` for a comment or doc comment
+inside a source file, `docs` for a project document, `tests` for test code, or another lowercase word
+when none fits (`config`, `build`). revmux returns no surface field, so derive it from `file` and what
+the body argues: a `.go` path whose body is about stale godoc is `comments`, not `code`. The second
+value is the finding's exact `severity` field. Never omit either value or split them into separate
+tags. Format the heading `[surface, severity] Title — file:line, conf N`.
+
+Carry the same combined tags into the counts. "3 findings" says nothing about where the risk is;
+"2 [code, major], 1 [docs, minor]" does.
+
+Actionable is `findings` alone — what revmux kept. Report the other four, and keep them out of the
+count: `immaterial` is real and judged not worth the fix, `pre_existing` is real and not this change's,
+`open_questions` wants a decision rather than an edit, and `rejected` is what the verifier judged not
+real, shown with its `reason` so a wrong rejection can be caught.
+
+Recommend the option that fits the outcome:
+
+| the run came back | recommend |
+|---|---|
+| `sources.degraded` non-empty | re-run the missing source first — a partial review's silence is not evidence, so nothing else is worth deciding yet |
+| any `critical` or `major` | fix those, then a new round on the same task — or the loop, `references/loop.md`, if the user wants it run to the end |
+| `minor` only, verdicts not `unverified` | fix now, or note for later — verification weighed each fix's cost against its consequence, so what is left is a question of timing |
+| `minor` only, verdicts `unverified` | say nothing was checked, and weigh each one before acting — `--no-verify` drops nothing and produces no `immaterial` list |
+| `open_questions` non-empty, no findings | answer them — they are decisions, and the review found nothing to edit |
+| nothing actionable | done, and `--profile final` if a merge is next |
+
+Rows are tried in order and the first match wins, so a degraded run outranks whatever it did report.
 
 ## Skeleton: triage
 
@@ -71,7 +107,7 @@ own rendering. Anything left standing immediately above it is not read.
 - the recommended answer goes first and is marked, with its reason inside that option's own description
 - **an option names what it acts on, never counts it** — "covering the two majors" is unanswerable and
   "covering the `uv` gate in `make test` and the `request_user_input` gap" is not
-- a code review recommends by Step 6's outcome table; a triage by the six-answer table in `triage.md`
+- a code review recommends by the outcome table above; a triage by the six-answer table in `triage.md`
 
 Ask with the harness's own question tool rather than in prose, and end the turn on it.
 Nothing goes after the question.

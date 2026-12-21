@@ -7,6 +7,8 @@ paths:
   - "app/revmux/initcmd.go"
   - "app/revmux/statscmd.go"
   - "app/revmux/cleanupcmd.go"
+  - "app/revmux/webcmd.go"
+  - "app/revmux/attachcmd.go"
   - "app/revmux/treewriter.go"
   - "app/revmux/artifacts.go"
   - "app/revmux/inputsnapshot.go"
@@ -48,7 +50,7 @@ config's other keys.
 ### What belongs in the config file
 
 Runtime knobs only: `idle-timeout`, `hard-timeout`, `stagger-delay`, `max-parallel`, `verify-groups`,
-`verify-group-by`, `tasks-dir`, `auto-exit`, `profile`, `codex-sandbox`, `claude-tools`.
+`verify-group-by`, `tasks-dir`, `auto-exit`, `web-idle`, `profile`, `codex-sandbox`, `claude-tools`.
 The key is the long flag name verbatim, hyphens included — that is what `ini-name` is set to, and it is what
 makes the key guessable from `--help`.
 
@@ -169,8 +171,9 @@ Three copies of one security-relevant rule are three chances for one of them to 
 drifts is the one nobody re-reads.
 
 **`task.CheckContained` is the single definition of the containment check, for exactly the same reason.**
-`options.taskDir` applies it to the task directory a review reads, which is the one place a path *string*
-is all there is.
+`options.taskDir` applies it to the task directory a review reads, and the input snapshotter applies it to
+each file `revmux web` and `revmux attach` show, with the round as the root.
+Those are the two places a path *string* is all there is.
 Two `EvalSymlinks`-plus-prefix implementations of one security-relevant rule are the same drift risk the
 name rule is consolidated against; do not inline a second one.
 **Nothing that writes uses it.** A resolve followed by a write is two operations, and the rename in
@@ -394,15 +397,18 @@ Both forms are archived regardless of the flag, so the choice affects stdout alo
 
 - `0` — no findings above the threshold
 - `1` — findings above the threshold
-- `2` — tool error: bad config, unreadable prompt tree, an omitted `--run`, a round with no `input/` or an
-  empty `scope.md`, a round that has already run or is held by a live run, an unwritable run artifact, or
-  **every source degraded**
+- `2` — tool error: an unknown word or flag, bad config, unreadable prompt tree, an omitted `--run`, a round
+  with no `input/` or an empty `scope.md`, a round that has already run or is held by a live run, an
+  unwritable run artifact, **every source degraded**, or a delivered `SIGINT` or `SIGTERM` in any stage
 
 `1` is a normal outcome, not a failure. Callers script against this, so do not repurpose these values.
 
 The subcommands share `2` for their own tool errors — a `revmux stats --task` naming no task under the root,
 a tasks root or task directory that will not read, an unwritable `./.revmux/` under `revmux init` — and none
 of them can exit `1`: there is no report, so there is no threshold to be above.
+`revmux web` exits `0` on `SIGINT` and `SIGTERM` as well as on its idle limit: each is how a viewer normally
+ends, and nothing is lost when it does.
+`revmux attach` exits `0` on them for the same reason.
 
 Two of those deserve spelling out, because the obvious implementation gets both wrong.
 
@@ -493,6 +499,8 @@ and a directory listing. `revmux config` prints it as JSON on stdout and exits `
 It is a **subcommand**, not another meta flag, because that is what a caller types and what `--help` then
 documents. Register it with `go-flags` and set `parser.SubcommandsOptional = true` so a bare
 `revmux --task pr-123` keeps working with no command word.
+That setting also makes go-flags hand back a word it does not know rather than refuse it, so `parseArgs` refuses
+any leftover itself: otherwise a typo such as `revmux stat --task pr-123 --run 01` starts a review.
 
 **It reports what resolved, never what is embedded.** A user who overrode one lens and added another must
 see his own tree, or the catalog describes a review that will not happen. For the same reason every runtime
@@ -623,7 +631,7 @@ still carries every verdict verification wrote, and counting them there would cr
 filter with work it only passed through.
 
 **`SourceStat.Tokens` is not one quantity.** claude sums input, output and both cache counters; agy sums
-input, output and cache reads; codex scrapes the number after its own `tokens used` footer. The field is
+input, output and cache reads; opencode sums input, output, reasoning and both cache counters over its steps; codex scrapes the number after its own `tokens used` footer. The field is
 honest per agent and over time, and does not support ranking agents of different executors against each other. Its godoc says so, because the
 comparison is the natural thing to reach for and it is wrong.
 
@@ -715,6 +723,31 @@ apart. Do not add a quarantine directory, a rename-then-purge commit point, or a
 having been checked is not containment for an operation that walks a whole tree, and the check-then-remove
 window is the one the roots exist to close.
 
-**Those five subcommands are the only carve-outs in "stdout belongs to the report", along with `--init` and
-`--version`.** None of them runs a pipeline, so there is no report to collide with and no TUI to gate; every
-one of them prints and exits before either exists.
+### `revmux web`
+
+`revmux web --task <id> --run <name>` serves one round as a local page, prints `{"url": "…"}` once the port is
+bound, and keeps serving.
+The address carries the key to the page, so it goes to stdout and nowhere else: not to stderr, not to a file.
+It requires `--run`, declares no flag of its own for the reason `revmux stats` does not, and refuses a
+`--web-idle` of zero or less, which would stop it at its first check.
+
+**It resolves the round through `options.viewContext`, not `resolveContext`.**
+A review refuses a round it cannot run on; a viewer has to open that round and say what is wrong with it.
+So a missing scope, an unreadable `context/` or a profile snapshot that is no file costs its own tab.
+An inherited profile comes from the round's `prompts/input-profile.md` and never from the project file, which
+may have changed since the review.
+
+`.claude/rules/web.md` has the page and the server.
+
+### `revmux attach`
+
+`revmux attach --task <id> --run <name>` opens the terminal UI over a round another process runs, or one that
+ended, and prints nothing.
+It requires `--run`, declares no flag of its own, and ignores `--auto-exit`, which is about a review's own TUI.
+Without a tty, and under `--no-tui`, it exits `2`: the plain renderer is a review's log, and the round has it.
+It resolves the round and its inputs through `options.roundInputs`, the same call `revmux web` makes.
+`.claude/rules/tui.md` has what an attached model does differently.
+
+**Those seven subcommands are the only carve-outs in "stdout belongs to the report", along with `--init` and
+`--version`.** None of them runs a pipeline, so there is no report to collide with.
+All but `web` and `attach` print and exit; `web` prints its address and then serves, and `attach` prints nothing.

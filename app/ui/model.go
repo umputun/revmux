@@ -2,6 +2,7 @@ package ui
 
 import (
 	"io"
+	"slices"
 	"strconv"
 	"time"
 
@@ -42,6 +43,7 @@ const (
 	stateLimited  = "limited"
 	stateDone     = "done"
 	stateDegraded = "degraded"
+	stateStopped  = "stopped"
 )
 
 // ModelConfig is what package main hands the model. Roster is the same resolved slice the plain renderer
@@ -53,11 +55,16 @@ type ModelConfig struct {
 	Run     string
 	Profile string
 	Inputs  []InputDocument
+	Roots   DisplayRoots
 
 	// AutoExit closes the browser on its own that long after the report arrives, counting down in the
 	// header, and any key cancels it. Zero waits for the reader instead, which is the default: a run
 	// left unattended should still be readable when someone comes back to it.
 	AutoExit time.Duration
+
+	// Attached says the model watches a round another process runs. It has no roster until the launch
+	// record brings one, and it can be opened again, so q closes it while the review runs.
+	Attached bool
 
 	// Output is the surface the frame is written to, and it is what the palette is profiled against.
 	// It has to be the tty rather than stdout: see newStyles. Nil is allowed and falls back to
@@ -65,9 +72,10 @@ type ModelConfig struct {
 	Output io.Writer
 }
 
-// InputDocument is one caller-provided input captured before the review starts. Package main owns
-// filesystem access and hands immutable values over; app/ui only renders them.
+// InputDocument is one caller-provided input as it was when read. Package main owns filesystem access
+// and hands immutable values over; app/ui and app/web only render them.
 type InputDocument struct {
+	Name     string // tells documents apart for a reader that picks one by name, since labels can repeat
 	Label    string
 	Path     string
 	Content  string
@@ -91,6 +99,7 @@ type Model struct {
 	found    tally
 	done     bool          // the run is over and the report is in
 	exitIn   time.Duration // what is left of the auto-exit countdown, zero when nothing is counting
+	ended    string        // why the round ended without a report, empty while it has not
 }
 
 type viewMode int
@@ -147,8 +156,13 @@ func New(cfg ModelConfig) Model {
 	m := Model{cfg: cfg, style: style, combined: &combinedState{},
 		md:   newMDRenderer(style.profile, style.dark),
 		view: viewState{cols: defaultCols, rows: defaultRows, inputs: navState{scroll: -1}}}
+	// an event names its agent in visible text, so a roster row has to as well or it is never found
+	m.cfg.Roster = slices.Clone(cfg.Roster)
+	for i := range m.cfg.Roster {
+		m.cfg.Roster[i].Name = VisibleText(m.cfg.Roster[i].Name)
+	}
 	m.agents = make([]*agentState, 0, len(cfg.Roster))
-	for _, spec := range cfg.Roster {
+	for _, spec := range m.cfg.Roster {
 		m.agents = append(m.agents, &agentState{spec: spec, state: stateWaiting})
 	}
 	return m
@@ -187,6 +201,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.apply(msg)
 		return m, m.next()
 	case eventsDone:
+		return m, nil
+	case EventsMsg:
+		m.keepInputPlace(func() {
+			for _, ev := range msg {
+				m.apply(ev)
+			}
+		})
+		return m, nil
+	case NoticeMsg:
+		m.combined.push(combinedEntry{at: m.now, block: []string{VisibleText(string(msg))}})
+		return m, nil
+	case InputsMsg:
+		m.keepInputPlace(func() {
+			m.cfg.Inputs = msg
+			m.md.reset() // keyed by tab
+		})
+		return m, nil
+	case EndedMsg:
+		m.end(string(msg))
 		return m, nil
 	case CompletedMsg:
 		m.complete(msg.Report)
@@ -244,14 +277,29 @@ func (m Model) next() tea.Cmd {
 
 // apply folds one event into the model. An event naming an agent the roster does not carry opens a
 // row for it rather than panicking, and one arriving after that agent finished is just another line:
-// ordering across concurrent agents is not guaranteed.
+// ordering across concurrent agents is not guaranteed. A model writes much of what an event says, so its
+// text is made visible here, before any pane holds it.
 func (m *Model) apply(ev pipeline.Event) {
+	ev.Agent, ev.Stage, ev.Text = VisibleText(ev.Agent), VisibleText(ev.Stage), VisibleText(ev.Text)
 	if ev.At.After(m.now) {
 		m.now = ev.At
 	}
 	if ev.Kind == pipeline.EventStage {
 		m.stage = ev.Stage
 		m.combined.push(combinedEntry{at: ev.At, text: ev.Stage})
+		return
+	}
+	if ev.Kind == pipeline.EventResolved && ev.Launch != nil {
+		if m.cfg.Attached {
+			m.adopt(*ev.Launch)
+		}
+		for _, rows := range m.cfg.Roots.Items(*ev.Launch) {
+			m.combined.push(combinedEntry{at: ev.At, block: rows})
+		}
+		return
+	}
+	if ev.Kind == pipeline.EventRunCanceled {
+		m.combined.push(combinedEntry{at: ev.At, text: "canceled during " + ev.Stage + ": " + ev.Text})
 		return
 	}
 
@@ -294,6 +342,9 @@ func (m *Model) agent(name string) *agentState {
 	// both renderers call
 	a := &agentState{spec: prompt.DerivedSpec(name), state: stateRunning}
 	m.agents = append(m.agents, a)
+	if m.cfg.Attached && m.stage == findStage {
+		m.cfg.Roster = append(m.cfg.Roster, a.spec)
+	}
 	return a
 }
 
@@ -439,11 +490,11 @@ func (a *agentState) push(line combinedEntry) {
 	}
 }
 
-// finished reports whether this agent has reached a state it will not leave.
+// finished reports whether this agent ended on its own, done or degraded.
 func (a *agentState) finished() bool { return a.state == stateDone || a.state == stateDegraded }
 
 // runtime is how long this agent ran: from its own first event to its own last one once it has finished,
-// and to the newest event time anywhere in the run while it is still going. Both halves matter and the
+// and to the newest event time anywhere in the run while it is still going or was stopped. Both halves matter and the
 // obvious implementation gets one wrong — see .claude/rules/tui.md. It reads no clock, by the same rule.
 func (a *agentState) runtime(now time.Time) string {
 	end := a.updated

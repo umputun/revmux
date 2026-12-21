@@ -1,5 +1,8 @@
 # Triaging a filed item
 
+**Contents:** 1 what the number is, 2 gather the item, 3 run the panel, 4 read and present, 5 the six answers,
+6 the reply, 7 a second round, what this half does not do.
+
 revmux reviews a diff by default. Triage points the same supervision at a **filed item** — an issue, a
 defect report, a feature request, a proposal, a discussion — and returns a four-agent panel's arguments
 about it. Entered from Step 1 when the subject is a filed item rather than a change.
@@ -104,12 +107,15 @@ An unresolved refusal in `notes` blocks the panel, exactly as in SKILL.md's Step
 
 ## 3. Run the panel
 
+Launch by SKILL.md Step 4: background it, keep stdout and stderr in separate files, and wait for the
+run's own completion before reading the report.
+
 ```bash
 revmux --task <id> --run <name> --profile triage --no-synthesis --verify-group-by source --no-tui \
        > /tmp/revmux-<id>-<run>.json 2> /tmp/revmux-<id>-<run>.log
 ```
 
-Background it and take the progress feed from Step 4 of SKILL.md unchanged. Four agents, so it runs at
+Take the progress feed from Step 4 of SKILL.md unchanged. Four agents, so it runs at
 the short end of the usual range.
 
 **Every flag on that line is required, and two of them are silent when dropped:**
@@ -175,8 +181,7 @@ in the option itself** rather than only in the text above it:
 | decide nothing yet | the panel split, or `facts` reports it could not check the thing the case rests on |
 
 Ask with the harness's own question tool, not in prose. Present by `references/present.md` and recommend
-by the table above — SKILL.md Step 6's outcome table belongs to the code review and keys on severity
-counts a triage does not have.
+by the table above — the code-review outcome table there keys on severity counts a triage does not have.
 
 **Never act on the answer before it is given, and never post because the arguments look one-sided.** The
 panel was built to argue; the maintainer decides, and this question is where he does it.

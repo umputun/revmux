@@ -8,7 +8,7 @@
 # single uncommented line marks it customized and is left untouched.
 
 # how long an agent may go without output before it is killed and retried;
-# while this stays commented out, an agy agent gets 5m instead
+# while this stays commented out, an agy or opencode agent gets 5m instead
 # idle-timeout = 2m
 
 # how long one attempt may run; a retried agent gets this budget again
@@ -31,6 +31,9 @@
 
 # close the terminal UI this long after the report arrives; 0 never closes it
 # auto-exit = 0s
+
+# stop `revmux web` this long after the review ended with no page open
+# web-idle = 5m
 
 # profile naming the roster to run
 # profile = comprehensive

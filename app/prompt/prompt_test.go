@@ -120,6 +120,33 @@ func TestLoad_Provenance(t *testing.T) {
 	}
 }
 
+func TestSet_Origin(t *testing.T) {
+	project := writeTree(t, t.TempDir(), map[string]string{
+		"lenses/bugs.md": "---\ndescription: project bugs\n---\nproject bugs body",
+	})
+	set, err := Load(LoadOpts{ProjectDir: project})
+	require.NoError(t, err)
+
+	got, ok := set.Origin("lenses/bugs.md")
+	require.True(t, ok)
+	assert.Equal(t, LayerProject, got.Layer)
+	assert.Equal(t, filepath.Join(project, "lenses", "bugs.md"), got.Source)
+
+	byPath := map[string]FileOrigin{}
+	for _, o := range set.Provenance() {
+		byPath[o.Path] = o
+	}
+	assert.Equal(t, byPath["lenses/bugs.md"], got, "one record answers both")
+
+	embedded, ok := set.Origin("prompts/synthesis.md")
+	require.True(t, ok)
+	assert.Equal(t, LayerEmbedded, embedded.Layer)
+	assert.Empty(t, embedded.Source)
+
+	_, ok = set.Origin("lenses/missing.md")
+	assert.False(t, ok)
+}
+
 func TestSet_Content(t *testing.T) {
 	const (
 		projectBugs = "---\ndescription: project bugs\n---\nproject bugs body\n"

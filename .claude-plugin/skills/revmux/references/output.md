@@ -32,14 +32,24 @@ Prefer JSON when a model consumes it. Use `--markdown` only for output going str
   "stats": {
     "started_at": "2026-07-26T16:02:11Z", "finished_at": "2026-07-26T16:07:44Z",
     "duration_ms": 333000, "tokens": 184920,
-    "stages": [{"name": "find", "duration_ms": 201000},
-               {"name": "synthesis", "duration_ms": 62000,
+    "stages": [{"name": "find", "duration_ms": 201000, "tokens": 141200},
+               {"name": "synthesis", "duration_ms": 62000, "tokens": 25270,
+                "executor": "claude", "model": "opus", "effort": "high"},
+               {"name": "verify", "duration_ms": 68000, "tokens": 18450,
                 "executor": "claude", "model": "opus", "effort": "high"}]
   }
 }
 ```
 
-Empty lists are arrays, never `null`.
+Empty lists are arrays, never `null`. The `agents` list above is shortened to its first entry; a real run
+lists every roster agent, and their tokens add up to find's.
+
+Each `stats.stages` entry carries the tokens that stage's CLI reported, failed attempts included, and
+find's is the sum of its agents', so the entries add up to the run total exactly. A skipped stage has no
+entry. The report's `stats.stages` lists every stage that ran, with the run total in `stats.tokens`, and
+`manifest.json` repeats it as its top-level `stages`, with the run total in its top-level `tokens`. A stage snapshot is written as its own stage finishes, so it lists only the stages
+done by then, and its entries add up to its own `stats.tokens`. Counts are not the same quantity across executors, and find's may add up
+claude, codex, agy and opencode agents together, so compare stage counts only within one executor.
 
 ## Check `sources` before reading `findings`
 
@@ -57,6 +67,11 @@ as inconclusive rather than clean. Offer to re-run.
 
 Every source degrading exits `2` — a tool error, not a clean empty report.
 
+A degrade reason saying the sandbox refused to start every command means the codex finder returned no
+findings, logged no command start and recorded a macOS sandbox refusal in tool output. The likely cause is revmux running inside another
+sandbox, so re-run it outside one. Only that refusal is recognized: an agent blocked by a Linux sandbox, or
+one whose session does not show the message, still reports `raised: 0`.
+
 **`raised: 0` on a source that is not degraded is the other way a run comes back thin, and it does not
 show up in any of the three counts above.** An agent whose tools are broken answers `{"findings": []}`,
 which is a valid answer, so it reports as healthy and lands in `reported`. Say so when you see it rather
@@ -66,6 +81,7 @@ settles which: the round's `agents/<name>.*` tee is a few bytes when it could no
 
 `requested_model` vs `actual_model`: `claude --model` can be silently ignored, so a model pin is a
 claim until read back. A mismatch does not invalidate the review but explains a shallow one.
+An empty `actual_model` on an opencode agent is not a mismatch: its stream names no model.
 
 ## Findings
 
@@ -155,7 +171,8 @@ Every artifact lands in the round directory — the `round_dir` `revmux new` rep
 ```
 02-after-fix/
 ├── input/                    the scope, goal, profile and context this round was reviewed against
-├── manifest.json             roster, prompt provenance + hashes, requested vs actual model, timings
+├── manifest.json             roster, prompt provenance + hashes, requested vs actual model,
+│                             per-agent and per-stage tokens, timings
 ├── prompts/
 │   ├── agents/               composed prompt per agent, post-substitution
 │   ├── stages/               synthesis.md, verify-<group>.md
@@ -164,7 +181,7 @@ Every artifact lands in the round directory — the `round_dir` `revmux new` rep
 │   ├── 1-found.json
 │   ├── 2-synthesized.json
 │   └── 3-verified.json       absent when the stage was skipped
-├── events.jsonl              stalls, retries, degrades, stage transitions
+├── events.jsonl              what resolved, stalls, retries, degrades, stage transitions, a cancel
 ├── agents/
 │   ├── bugs+impl.jsonl       claude stream-json
 │   ├── bugs+impl.retry.jsonl second attempt when one was retried

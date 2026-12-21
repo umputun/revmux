@@ -1,6 +1,7 @@
 ---
 paths:
   - "app/ui/**"
+  - "app/revmux/attachcmd.go"
 ---
 
 ## TUI — bubbletea model
@@ -18,6 +19,7 @@ The cost of a new package is lower than keeping `app/ui` entangled with OS bound
 When the TUI appears to need OS work, extract it and consume it through a consumer-side interface.
 The input viewer follows that boundary: `package main` captures the files after opening the tty and before
 the pipeline starts, then passes immutable documents through `ModelConfig`.
+An attached view gets them as an `InputsMsg` instead, each time the round changes state.
 
 **The final report is not written from here, and not carried out from here either.**
 `Pipeline.Run` returns it to `package main`, which owns it.
@@ -34,13 +36,51 @@ opens the findings browser. Quitting is the reader's decision, or `package main`
 there is nothing to browse. The wait for the program to return is what keeps the report off stdout until the
 terminal is free — writing it while the TUI still owns the screen interleaves it with the final frame.
 
-**Only `ctrl+c` ends a review that is still running.**
+**Only `ctrl+c` closes the view of a review that is still running.**
 `q` quits once the report is in and is inert until then; `esc` never quits at all — it abandons a filter and
 it leaves the input viewer, and that is the whole of it.
 A reader who hits esc to back out of something, or q expecting a pager, would otherwise lose the view of a
 live run, which is the one thing this binary exists to keep.
 The `ctrl+c` check sits at the top of `key`, ahead of the filter editor that treats every other key as text,
 so a half-typed query is never a trap.
+An attached model is the exception, since the same command opens it again: see below.
+
+### Attached to another process's round
+
+`revmux attach` opens this same model with `ModelConfig.Attached` set, over a round's files instead of a
+pipeline.
+`follower` in `app/revmux/attachcmd.go` reads them once a second through `archive.Reader`, which has the two
+rules in `.claude/rules/web.md` about reading a round another process writes.
+There is no event channel: the follower sends messages in order, so completion cannot overtake an event.
+
+- Events arrive as one `EventsMsg` per poll, because every message repaints the frame and a repaint lays out the
+  whole log.
+- The roster, the colors and the profile name come from the `resolved` event. A round recorded before that event
+  existed counts every agent first seen in the find stage as rostered, or the header would show the last finder's
+  count alone.
+- `q` closes the view before the report is in too, and the header says `q to detach` until then.
+- A round that ended without a report gets `EndedMsg`: the header says why, and rows that never finished read
+  `stopped`.
+- The inputs are replaced when the round changes state, since a review adds an inherited profile as it starts.
+  `keepInputPlace` finds the open document again by name and keeps its first visible line, which new agent rows
+  would move as well. The render cache is keyed by tab, so it is reset with the documents.
+
+### Control characters in what a model wrote
+
+An agent quotes the code it reads, so an escape sequence in a reviewed file reaches an event or a finding.
+Text is made visible where it enters: `New` for roster names, `Model.apply`, `adopt`, `NoticeMsg` and
+`newFindings`, through `VisibleText` for one line and `VisibleDocument` for text that keeps its line breaks.
+The live view and `revmux attach` share those, and a new message carrying text needs the same call.
+
+- Roster names are cleaned on the model's own copy, because the pipeline runs the caller's, and an event has to
+  find its row.
+- `newFindings` clones `Sources` and `Lenses` too: the report it reads is the one written to stdout, which stays
+  as the model wrote it.
+- `mdRenderer` drops numeric references to control characters, since glamour decodes `&#27;` into an escape.
+  A reference glamour joins from split text, and a control character in a table link's host name, are caught by
+  `decodesControl`, which sends the document to the inline renderer.
+- The `--no-tui` renderer calls `VisibleText` on its own lines, and `runOpts.fail` calls `VisibleDocument`,
+  because the error of a failed review can quote an agent.
 
 ### Output streams
 
@@ -53,8 +93,10 @@ expecting to watch the run — that check would silently disable the TUI in one 
 That same tty handle is the program's **input** as well as its output: pass it to both `tea.WithInput` and
 `tea.WithOutput`. Leaving input at bubbletea's `os.Stdin` default makes the key bindings work only when
 stdin happens to be a terminal, which is not safe for a binary whose caller is a model, and it is unrelated
-to the condition the gate actually tests. `package main` opens it, hands it over, and closes it after the
-program returns.
+to the condition the gate actually tests. `package main` opens it and hands it over.
+It never closes it: bubbletea's initial size check reads the descriptor from a goroutine `Wait` cannot join,
+so a close after `Wait` races that read, and the process exits with the file instead.
+The terminal progress bar writes its escapes to the same handle while the program runs.
 
 `--no-tui` and a non-openable tty both fall back to the plain stderr renderer over the same event channel.
 
@@ -116,6 +158,7 @@ cover both.
   **Every pane runs a layout pass — `mdRenderer.beginFrame` and a deferred `endFrame`, from `reviewPaneLines` and `inputLinesAt` — and that includes the panes rendering no document at all.**
   `endFrame` is the only place the bound evicts anything: it drops everything the pass that is closing did not read, and only while the cache is over `mdMaxCache`.
   `reset` is the other way an entry leaves, and it is a different thing — the cache key carries the width, so the old entries stay valid and it throws them away anyway, to bound what a resize leaves behind rather than to correct anything.
+  Replaced inputs are the exception: the key names a tab and not its content, so an `InputsMsg` has to reset it.
   Eviction sits at a pass boundary rather than at an insertion because a pass is not made of inserts — the browser re-lays the same report on every repaint, so a pass narrowed to findings it has already rendered is entirely cache hits, and one whose filter matches nothing asks for no document at all.
   Scoping the pass to the two renderers that do render documents is the same hole one level up: the log panes, an agent's scrollback, a verbatim file and an empty tab would run none, so nothing would sweep what the browser left, and an oversized report would stay resident for as long as the reader sat on a log.
   Sweeping on the way **in** rather than on the way out is that hole once more: the first log layout would keep the report as the pass that had just finished, and only a second layout would drop it — and after a completed run with no auto-exit, a keypress can be the last message the model sees.
@@ -146,6 +189,8 @@ cover both.
   It must stay that compact — four concurrent agents scrolling their full reasoning would run faster
   than anyone can read, and it would stop being the situational-awareness view it exists to be.
 - The tabs after it are per-agent full-detail scrollback. Those are the forensic views.
+  They are not painted, but a row ending inside a code or bold span closes it and the next row re-opens
+  it, through the same `inline.closeRows` the combined log uses.
 - `i` switches the detail area to the startup input snapshot while the status table keeps updating.
   Input tabs are scope, goal, profile and each context file in lexical relative-path order.
   **Only `scope` is always there. Every optional input that the caller did not supply gets no tab at
@@ -168,7 +213,7 @@ cover both.
   `i` or `esc` restores the review tab and scroll position.
   Review and input navigation are independent.
   Completion does not interrupt an open input; it makes findings the review tab restored on return.
-  The snapshot never refreshes and is limited to 1 MiB per file, 8 MiB total, 128 context files and
+  The snapshot never refreshes in a review and is limited to 1 MiB per file, 8 MiB total, 128 context files and
   1024 traversed filesystem entries.
   Binary, unsafe, unreadable and truncated files remain visible as non-fatal notices.
   Directory symlinks are listed but never traversed.
@@ -201,9 +246,10 @@ cover both.
   profile is what chose that roster and appears nowhere else in the frame.
   The total outlives the stage: a reader who has lost the stage still learns whether anything was found,
   while a stage name with no count says only that something is happening.
-  **While the run is live and the width allows, the header ends in `ctrl+c to quit`.** That is the only key
-  that ends a running review, and q and esc are inert until the report is in — so a reader who reaches for
-  either sees a frame that does not change, and the header is the one thing on screen that can tell him why.
+  **While the run is live and the width allows, the header ends in `ctrl+c to quit`.** In a review's
+  own TUI that is the only key that closes the view while it runs, and q and esc are inert until the report is
+  in — so a reader who reaches for either sees a frame that does not change, and the header is the one thing on
+  screen that can tell him why. An attached view says `q to detach` there.
   It outlives the breakdown rather than being spent first, because the two degrade differently: the total
   that replaces the breakdown keeps the worst severity in its color and the report restates the split at the
   end, while the hint has no shorter form and nothing else on screen carries it. On the shipped
@@ -347,10 +393,18 @@ cover both.
 ### Events
 
 - Events carry the agent name; route on that, never infer an owner from message content.
-- A new `EventKind` needs a case here **and** in the plain renderer, or it is invisible in one of them.
+- A new `EventKind` needs a case here, in the plain renderer **and** in `app/web/run.go`, or it is invisible
+  in one of them.
 - The model must tolerate events for an agent it has not seen yet and events arriving after an agent finished.
   Ordering across concurrent agents is not guaranteed.
 - Never block on the event channel inside `Update` — a slow render must not stall the pipeline.
+- **The run's first event, `resolved`, opens the combined log as the launch block**, laid out by
+  `DisplayRoots.Items` — the formatter the plain renderer uses too, so both get the same rows and columns.
+  Here its rows carry no agent column and no stage band, and they are wrapped rather than left to the pane
+  clip: a path cut at its filename cannot be scrolled to, and the filename is the part that says which file
+  won. The plain renderer is the one exception to the wrap rule above and prints them unwrapped, so a path
+  on stderr stays copyable and the terminal soft-wraps it.
+  The roots come from `package main` through `ModelConfig.Roots`, since this package reads neither cwd nor home.
 - **Elapsed time is measured between event timestamps, so this package takes no clock.**
   `Event.At` is stamped by the pipeline off the injected clock. Reading a clock here would be OS work by
   the definition above, and it would make the displayed elapsed disagree with the timings the archive

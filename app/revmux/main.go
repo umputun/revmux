@@ -29,8 +29,9 @@ var revision = "unknown"
 
 // the roster executors that are not claude, which is the default.
 const (
-	executorCodex = "codex"
-	executorAgy   = "agy"
+	executorCodex    = "codex"
+	executorAgy      = "agy"
+	executorOpencode = "opencode"
 )
 
 // agentRetryDelay is the floor an agent waits before its one retry, which the pipeline jitters up to
@@ -53,7 +54,9 @@ type runOpts struct {
 	stdout     io.Writer
 	stderr     io.Writer
 	openTTY    func() (*os.File, error)
-	newRunner  func(pipeline.RunnerSpec) pipeline.Runner
+	// getenv reads the terminal's identity for the progress bar gate; nil shows no bar
+	getenv    func(string) string
+	newRunner func(pipeline.RunnerSpec) pipeline.Runner
 	// cmdRunner starts the model CLIs; nil is the real one
 	cmdRunner executor.CommandRunner
 	snapshot  func(reviewContext) []ui.InputDocument
@@ -82,47 +85,13 @@ func main() {
 
 	os.Exit(run(runOpts{
 		opts: o, clock: executor.NewClock(), retryDelay: agentRetryDelay,
-		stdout: os.Stdout, stderr: os.Stderr, openTTY: openTTY,
+		stdout: os.Stdout, stderr: os.Stderr, openTTY: openTTY, getenv: os.Getenv,
 	}))
 }
 
 func run(o runOpts) int {
-	switch {
-	case o.opts.Version:
-		info, _ := debug.ReadBuildInfo()
-		if err := printVersion(o.stdout, buildVersion(revision, info)); err != nil {
-			return o.fail(err)
-		}
-		return 0
-	// --init is the flag spelling of `revmux init` and shares its implementation: two materializations of
-	// one tree would drift, and the one that drifted would be the one nobody re-read
-	case o.opts.Init || o.opts.showInit:
-		if err := o.writeInitPaths(); err != nil {
-			return o.fail(err)
-		}
-		return 0
-	case o.opts.DumpDefaults != "":
-		if err := o.opts.dumpDefaults(o.stderr); err != nil {
-			return o.fail(err)
-		}
-		return 0
-	case o.opts.showConfig:
-		if err := o.writeCatalog(); err != nil {
-			return o.fail(err)
-		}
-		return 0
-	case o.opts.showNew:
-		if err := o.writeTaskPaths(); err != nil {
-			return o.fail(err)
-		}
-		return 0
-	case o.opts.showStats:
-		if err := o.writeStats(); err != nil {
-			return o.fail(err)
-		}
-		return 0
-	case o.opts.showCleanup:
-		if err := o.writeCleanup(); err != nil {
+	if cmd := o.command(); cmd != nil {
+		if err := cmd(); err != nil {
 			return o.fail(err)
 		}
 		return 0
@@ -150,6 +119,40 @@ func run(o runOpts) int {
 		return o.fail(err)
 	}
 	return rep.ExitCode()
+}
+
+// command is what the invocation asked for instead of a review, nil when it asked for a review.
+func (o runOpts) command() func() error {
+	switch {
+	case o.opts.Version:
+		return func() error {
+			info, _ := debug.ReadBuildInfo()
+			return printVersion(o.stdout, buildVersion(revision, info))
+		}
+	// --init is the flag spelling of `revmux init` and shares its implementation: two materializations of
+	// one tree would drift, and the one that drifted would be the one nobody re-read
+	case o.opts.Init || o.opts.showInit:
+		return o.writeInitPaths
+	case o.opts.DumpDefaults != "":
+		return func() error { return o.opts.dumpDefaults(o.stderr) }
+	case o.opts.showConfig:
+		return o.writeCatalog
+	case o.opts.showNew:
+		return o.writeTaskPaths
+	case o.opts.showStats:
+		return o.writeStats
+	case o.opts.showCleanup:
+		return o.writeCleanup
+	case o.opts.showWeb:
+		return func() error {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			return o.serveWeb(ctx)
+		}
+	case o.opts.showAttach:
+		return o.attach
+	}
+	return nil
 }
 
 // writeCatalog prints the resolved configuration as JSON, one of the carve-outs in "stdout belongs to
@@ -248,7 +251,7 @@ func (o runOpts) review(ctx context.Context, review configuredReview) (finding.R
 	p := pipeline.New(cfg)
 	r := o.render(renderConfig{
 		roster: cfg.Roster, events: p.Events(), context: review.context,
-		task: cfg.Task, run: cfg.Run, profile: cfg.Profile.Name,
+		task: cfg.Task, run: cfg.Run, profile: cfg.Profile.Name, roots: o.displayRoots(),
 	})
 
 	rep, err := p.Run(ctx)
@@ -271,15 +274,17 @@ func (o runOpts) review(ctx context.Context, review configuredReview) (finding.R
 }
 
 // renderer is the active event subscriber, held so the finished report can be handed to it and the
-// run can wait for it to release the terminal. Exactly one of the two fields is set: prog under the
-// TUI, which browses the report, and plain under the stderr renderer, which summarizes it.
+// run can wait for it to release the terminal. Exactly one of prog and plain is set: prog under the
+// TUI, which browses the report, and plain under the stderr renderer, which summarizes it. bar closes
+// once the terminal progress bar is cleared, and is nil when there is no bar.
 type renderer struct {
 	prog  *tea.Program
 	plain *progress
 	done  chan struct{}
+	bar   chan struct{}
 }
 
-// renderConfig keeps every TUI-only input together. The plain renderer uses only roster and events;
+// renderConfig keeps every renderer input together. The plain renderer uses roster, events and roots;
 // the remaining fields are read only after a tty opens.
 type renderConfig struct {
 	roster  []prompt.AgentSpec
@@ -288,20 +293,36 @@ type renderConfig struct {
 	task    string
 	run     string
 	profile string
+	roots   ui.DisplayRoots
+}
+
+// displayRoots is the process working directory and home that the launch block shortens paths against.
+// Either one failing to resolve leaves its paths absolute rather than failing a review over display.
+func (o runOpts) displayRoots() ui.DisplayRoots {
+	var roots ui.DisplayRoots
+	if dir, err := os.Getwd(); err == nil {
+		roots.CWD = dir
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		roots.Home = home
+	}
+	return roots
 }
 
 // render subscribes the active renderer to the run's events — the TUI when the tty opens, the plain
-// stderr renderer otherwise. Exactly one of them reads the channel: a Go channel distributes rather
-// than broadcasts, so a second reader would take an arbitrary half of the events.
+// stderr renderer otherwise. Exactly one goroutine reads the pipeline's channel, the renderer or the
+// progress bar's tee in front of it: a Go channel distributes rather than broadcasts, so a second
+// reader would take an arbitrary half of the events.
 func (o runOpts) render(cfg renderConfig) *renderer {
 	r := &renderer{done: make(chan struct{})}
 
 	tty := o.tty()
+	events := o.withBar(r, tty, cfg.events)
 	if tty == nil {
-		r.plain = &progress{w: o.stderr, roster: cfg.roster}
+		r.plain = &progress{w: o.stderr, roster: cfg.roster, roots: cfg.roots}
 		go func() {
 			defer close(r.done)
-			r.plain.run(cfg.events)
+			r.plain.run(events)
 		}()
 		return r
 	}
@@ -310,8 +331,8 @@ func (o runOpts) render(cfg renderConfig) *renderer {
 	// the frame lands on, and profiling stdout instead loses every color whenever the report is piped
 	documents := o.inputDocuments(cfg.context)
 	m := ui.New(ui.ModelConfig{
-		Roster: cfg.roster, Events: cfg.events, Output: tty, AutoExit: o.opts.AutoExit,
-		Task: cfg.task, Run: cfg.run, Profile: cfg.profile, Inputs: documents,
+		Roster: cfg.roster, Events: events, Output: tty, AutoExit: o.opts.AutoExit,
+		Task: cfg.task, Run: cfg.run, Profile: cfg.profile, Inputs: documents, Roots: cfg.roots,
 	})
 	r.prog = tea.NewProgram(m, tea.WithInput(tty), tea.WithOutput(tty), tea.WithAltScreen())
 	go func() {
@@ -330,22 +351,54 @@ func (o runOpts) render(cfg renderConfig) *renderer {
 	return r
 }
 
+// withBar puts the terminal progress bar in front of the renderer and returns the channel the renderer
+// reads. Under the TUI the bar writes to tty, the one file bubbletea draws on, so an escape never lands
+// inside a frame: Go serializes whole writes on one file, and bubbletea writes each frame in one.
+func (o runOpts) withBar(r *renderer, tty *os.File, events <-chan pipeline.Event) <-chan pipeline.Event {
+	if !o.barSupported() || o.openTTY == nil {
+		return events
+	}
+	w, owned := tty, false
+	if w == nil {
+		f, err := o.openTTY()
+		if err != nil {
+			return events
+		}
+		w, owned = f, true
+	}
+
+	out := make(chan pipeline.Event, cap(events))
+	ticker := time.NewTicker(barResend)
+	r.bar = make(chan struct{})
+	go func() {
+		defer close(r.bar)
+		defer ticker.Stop()
+		(&termBar{w: w}).tee(events, out, r.done, ticker.C)
+		if owned {
+			_ = w.Close()
+		}
+	}()
+	return out
+}
+
 func (o runOpts) inputDocuments(rc reviewContext) []ui.InputDocument {
 	if o.snapshot != nil {
 		return o.snapshot(rc)
 	}
-	return (&inputSnapshotter{limits: inputLimits{
-		fileBytes: inputFileLimit, totalBytes: inputTotalLimit,
-		contexts: inputCountLimit, entries: inputEntryLimit,
-	}}).load(rc)
+	return newInputSnapshotter().load(rc)
 }
 
 // finish hands the report to the findings browser and waits for the reader to close it. A failed run has
-// nothing to browse, so the program is asked to quit instead. The wait keeps the report off stdout until
+// nothing to browse, so the program is asked to quit instead. The progress bar is cleared first: the
+// pipeline has closed its channel by now, and a finished review must not keep a live bar while the
+// reader browses. The wait keeps the report off stdout until
 // the terminal is free. The stderr renderer is summarized after that wait, since its own goroutine
 // writes the event lines. arcErr gates only the stderr summary — the browser still opens, because the
 // findings are sound and are all that survives a round nothing can be read back from.
 func (r *renderer) finish(rep finding.Report, err, arcErr error) {
+	if r.bar != nil {
+		<-r.bar
+	}
 	switch {
 	case r.prog == nil:
 	case err != nil:
@@ -385,13 +438,17 @@ func (o runOpts) runnerFactory(rc reviewContext) func(pipeline.RunnerSpec) pipel
 		runner = executor.NewRunner()
 	}
 	claude, codex := executor.NewClaude(runner, eo), executor.NewCodex(runner, eo)
-	agy := executor.NewAgy(runner, o.opts.agyOpts(eo))
+	agy := executor.NewAgy(runner, o.opts.quietOpts(eo))
+	// opencode shares agy's blind window, a thinking step that writes nothing until it is done
+	opencode := executor.NewOpencode(runner, o.opts.quietOpts(eo))
 	return func(spec pipeline.RunnerSpec) pipeline.Runner {
 		switch spec.Executor {
 		case executorCodex:
 			return codex
 		case executorAgy:
 			return agy
+		case executorOpencode:
+			return opencode
 		}
 		return claude
 	}
@@ -410,8 +467,9 @@ func (o runOpts) write(rep finding.Report) error {
 	return nil
 }
 
+// fail prints the error visibly, since one from a failed review can quote what an agent wrote.
 func (o runOpts) fail(err error) int {
-	_, _ = fmt.Fprintf(o.stderr, "error: %v\n", err)
+	_, _ = fmt.Fprintf(o.stderr, "error: %s\n", ui.VisibleDocument(err.Error()))
 	return 2
 }
 

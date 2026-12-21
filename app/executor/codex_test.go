@@ -123,7 +123,7 @@ func TestCodex_args(t *testing.T) {
 		require.Len(t, runner.CommandCalls(), 1)
 		call := runner.CommandCalls()[0]
 		assert.Equal(t, "codex", call.Name)
-		want := []string{"exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", "gpt-5.6-sol", "-c", "model_reasoning_effort=xhigh"}
+		want := []string{"exec", "--skip-git-repo-check", "--sandbox", "read-only", "-c", "approval_policy=never", "-m", "gpt-5.6-sol", "-c", "model_reasoning_effort=xhigh"}
 		assert.Equal(t, want, call.Args)
 	})
 
@@ -134,7 +134,7 @@ func TestCodex_args(t *testing.T) {
 		require.NoError(t, err)
 
 		args := runner.CommandCalls()[0].Args
-		assert.Equal(t, []string{"exec", "--skip-git-repo-check", "--sandbox", "read-only"}, args)
+		assert.Equal(t, []string{"exec", "--skip-git-repo-check", "--sandbox", "read-only", "-c", "approval_policy=never"}, args)
 	})
 
 	t.Run("sandbox from opts", func(t *testing.T) {
@@ -143,7 +143,7 @@ func TestCodex_args(t *testing.T) {
 		_, err := c.Run(context.Background(), executor.Request{Prompt: "x"}, discardSink())
 		require.NoError(t, err)
 
-		assert.Equal(t, []string{"exec", "--skip-git-repo-check", "--sandbox", "danger-full-access"}, runner.CommandCalls()[0].Args)
+		assert.Equal(t, []string{"exec", "--skip-git-repo-check", "--sandbox", "danger-full-access", "-c", "approval_policy=never"}, runner.CommandCalls()[0].Args)
 	})
 }
 
@@ -244,6 +244,43 @@ func TestCodex_Run_clean(t *testing.T) {
 	assert.NotEmpty(t, res.StructuredOutput)
 	assert.Equal(t, "gpt-5.6-sol", res.RequestedModel)
 	assert.Equal(t, data, raw.Bytes(), "the archive keeps the bytes the process produced")
+}
+
+func TestCodex_Run_sandboxRefused(t *testing.T) {
+	const (
+		session = "01a2674e-1111-2222-3333-444455556666"
+		refusal = `{"type":"response_item","payload":{"type":"custom_tool_call_output","output":[{"type":"input_text",` +
+			`"text":"sandbox-exec: sandbox_apply: Operation not permitted\n"}]}}` + "\n"
+		started = "exec\n/bin/zsh -lc 'go env GOPATH' in /repo\n"
+	)
+	tests := []struct {
+		name, stderr, rollout string
+		want                  bool
+	}{
+		{"every command refused", "", refusal, true},
+		{"one refused and one succeeded", started + " succeeded in 0ms:\n/go\n", refusal, false},
+		{"one refused and one failed on its own", started + " exited 1 in 0ms:\n", refusal, false},
+		{"one refused and one still running", started, refusal, false},
+		{"no command attempted", "", "", false},
+		{"a command started and none refused", started + " succeeded in 0ms:\n/go\n", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("CODEX_HOME", home)
+			dir := filepath.Join(home, "sessions", "2026", "12", "11")
+			require.NoError(t, os.MkdirAll(dir, 0o750))
+			rollout := filepath.Join(dir, "rollout-2026-12-11T16-52-13-"+session+".jsonl")
+			require.NoError(t, os.WriteFile(rollout, []byte(tt.rollout), 0o600))
+
+			c := executor.NewCodex(fakeRunner("emit", writeFixture(t, []byte(`{"findings":[]}`)),
+				writeFixture(t, []byte("session id: "+session+"\n"+tt.stderr))), executor.Opts{})
+			res, err := c.Run(context.Background(), executor.Request{Prompt: "x"}, discardSink())
+			require.NoError(t, err)
+			assert.JSONEq(t, `{"findings":[]}`, string(res.StructuredOutput))
+			assert.Equal(t, tt.want, res.SandboxRefused)
+		})
+	}
 }
 
 func TestCodex_Run_firstStdoutWriteEmitsActivity(t *testing.T) {

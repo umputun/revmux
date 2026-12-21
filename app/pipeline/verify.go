@@ -109,8 +109,14 @@ func (v *verifier) run(ctx context.Context, rep finding.Report) (finding.Report,
 			}
 		}
 	}
-	rep.Stats.Tokens += int(v.tokens.Load())
+	rep.Stats.Tokens += v.spent()
 	return rep, nil
+}
+
+// spent is what this stage's own processes reported, summed over every group, failed ones included.
+// run adds it to the report's running total, so the stage entry reads it here rather than from that total.
+func (v *verifier) spent() int {
+	return int(v.tokens.Load())
 }
 
 // compose builds every group's prompt before any of them is dispatched. A prompt tree that does not
@@ -250,7 +256,7 @@ func (v *verifier) apply(g verifyGroup, raw json.RawMessage) ([]finding.Finding,
 }
 
 // rank orders the severity vocabulary so a change between two can be read as a direction. An
-// unrecognized value ranks with minor, since the codex path has no schema enforcing the vocabulary.
+// unrecognized value ranks with minor, since codex and opencode have no schema enforcing the vocabulary.
 func (v *verifier) rank(s finding.Severity) int {
 	switch s {
 	case finding.Critical:
@@ -402,7 +408,7 @@ func (v *verifier) unverified(rep finding.Report) finding.Report {
 	return rep
 }
 
-// known reports whether the model answered with a verdict from the enum. The codex path has no
+// known reports whether the model answered with a verdict from the enum. Codex and opencode have no
 // schema to enforce one, so an unrecognized word must not reach the report as if it were a judgment.
 func (d verdict) known() bool {
 	switch d.Verdict {

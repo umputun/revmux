@@ -139,7 +139,7 @@
               <tr><td>--no-tui</td><td></td><td class="prose">disable the terminal UI</td></tr>
               <tr><td>--markdown</td><td></td><td class="prose">write the report as markdown instead of JSON</td></tr>
               <tr><td>--preserve-anthropic-api-key</td><td></td><td class="prose">pass <code>ANTHROPIC_API_KEY</code> to the model CLIs</td></tr>
-              <tr><td>--idle-timeout=&lt;d&gt;</td><td>2m</td><td class="prose">kill and retry an agent after this long with no output; 5m for an agy agent when unset. Also a <a href="#knobs">config key</a></td></tr>
+              <tr><td>--idle-timeout=&lt;d&gt;</td><td>2m</td><td class="prose">kill and retry an agent after this long with no output; 5m for an agy or opencode agent when unset. Also a <a href="#knobs">config key</a></td></tr>
               <tr><td>--hard-timeout=&lt;d&gt;</td><td>20m</td><td class="prose">kill an agent after this long, per attempt. Also a config key</td></tr>
               <tr><td>--stagger-delay=&lt;d&gt;</td><td>30s</td><td class="prose">how long to wait for the first agent before releasing the rest. Also a config key</td></tr>
               <tr><td>--max-parallel=&lt;n&gt;</td><td>6</td><td class="prose">how many agents run at once. Also a config key</td></tr>
@@ -147,6 +147,7 @@
               <tr><td>--verify-group-by=&lt;k&gt;</td><td>dir</td><td class="prose"><code>dir</code> or <code>source</code>. Also a config key</td></tr>
               <tr><td>--tasks-dir=&lt;dir&gt;</td><td>./.revmux/tasks</td><td class="prose">root directory holding task directories. Also a config key</td></tr>
               <tr><td>--auto-exit=&lt;d&gt;</td><td>0s</td><td class="prose">close the terminal UI this long after the report arrives; 0 never closes it. Also a config key</td></tr>
+              <tr><td>--web-idle=&lt;d&gt;</td><td>5m</td><td class="prose">stop the web viewer this long after the review ended with no page open; zero or less is refused. Also a config key</td></tr>
               <tr><td>--codex-sandbox=&lt;mode&gt;</td><td>read-only</td><td class="prose">sandbox codex agents run their commands under: read-only, workspace-write or danger-full-access. danger-full-access is for a container that is itself the isolation boundary, where codex&#39;s own bubblewrap sandbox cannot start. Also a config key</td></tr>
               <tr><td>--claude-tools=&lt;a,b&gt;</td><td>Bash,Read,Grep,Glob,WebFetch,WebSearch</td><td class="prose">tools claude agents may call, from that same set; Read is required, an unknown name is a startup error. Also a config key</td></tr>
               <tr><td>--profile=&lt;name&gt;</td><td>comprehensive</td><td class="prose">profile naming the roster to run. Also a config key</td></tr>
@@ -160,7 +161,7 @@
 
         <h2 id="knobs">Config keys <a class="anchor" href="#knobs">#</a></h2>
         <p>
-          The eleven runtime knobs above also read from <code>./.revmux/config</code> and
+          The runtime knobs above also read from <code>./.revmux/config</code> and
           <code>~/.config/revmux/config</code>, under the same name as the flag, in INI format. Command line
           wins, then project, then user, then the default, merged per key. Every other flag is command line
           only.
@@ -171,7 +172,7 @@
               <tr><th>key</th><th>default</th><th>description</th></tr>
             </thead>
             <tbody>
-              <tr><td>idle-timeout</td><td>2m</td><td class="prose">kill and retry an agent after this long with no output; 5m for an agy agent when unset</td></tr>
+              <tr><td>idle-timeout</td><td>2m</td><td class="prose">kill and retry an agent after this long with no output; 5m for an agy or opencode agent when unset</td></tr>
               <tr><td>hard-timeout</td><td>20m</td><td class="prose">kill an agent after this long, per attempt</td></tr>
               <tr><td>stagger-delay</td><td>30s</td><td class="prose">how long to wait for the first agent before releasing the rest</td></tr>
               <tr><td>max-parallel</td><td>6</td><td class="prose">how many agents run at once</td></tr>
@@ -179,6 +180,7 @@
               <tr><td>verify-group-by</td><td>dir</td><td class="prose"><code>dir</code> or <code>source</code></td></tr>
               <tr><td>tasks-dir</td><td>./.revmux/tasks</td><td class="prose">root directory holding task directories</td></tr>
               <tr><td>auto-exit</td><td>0s</td><td class="prose">close the terminal UI this long after the report arrives; 0 never closes it</td></tr>
+              <tr><td>web-idle</td><td>5m</td><td class="prose">stop the web viewer this long after the review ended with no page open; zero or less is refused</td></tr>
               <tr><td>codex-sandbox</td><td>read-only</td><td class="prose">sandbox codex agents run their commands under: read-only, workspace-write or danger-full-access. danger-full-access is for a container that is itself the isolation boundary, where codex&#39;s own bubblewrap sandbox cannot start</td></tr>
               <tr><td>claude-tools</td><td>Bash,Read,Grep,Glob,WebFetch,WebSearch</td><td class="prose">tools claude agents may call, comma-separated; Read is required</td></tr>
               <tr><td>profile</td><td>comprehensive</td><td class="prose">profile naming the roster to run</td></tr>
@@ -191,7 +193,11 @@
         </p>
 
         <h2 id="subcommands">Subcommands <a class="anchor" href="#subcommands">#</a></h2>
-        <p>All print JSON on stdout and exit before any review starts. None of them ever exits <code>1</code>.</p>
+        <p>
+          All print JSON on stdout and exit before any review starts, except <code>revmux web</code>, which prints
+          its address and keeps serving, and <code>revmux attach</code>, which draws in the terminal and prints
+          nothing. None of them ever exits <code>1</code>.
+        </p>
         <div class="scroll-x">
           <table class="tbl">
             <thead>
@@ -234,6 +240,23 @@
                   removes one named task and everything under it. The only command that deletes anything
                 </td>
               </tr>
+              <tr>
+                <td>revmux web</td>
+                <td class="prose">
+                  serves the round named by <code>--task</code> and <code>--run</code> as a web page on
+                  <code>127.0.0.1</code>. Prints <code>{"url": "..."}</code>, then serves until
+                  no page has asked for an update for <code>--web-idle</code> after the review ended, or for ten
+                  minutes before it starts. Exits <code>0</code> then and when interrupted. Reads only
+                </td>
+              </tr>
+              <tr>
+                <td>revmux attach</td>
+                <td class="prose">
+                  shows the round named by <code>--task</code> and <code>--run</code> in the terminal UI, running or
+                  finished. <kbd>q</kbd> closes it and leaves the review running. Needs a terminal,
+                  prints nothing, exits <code>0</code> when closed or interrupted. Reads only
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -257,6 +280,16 @@
                 <td class="prose">
                   always stripped: a <code>claude</code> child refuses to start when it thinks it is a nested
                   session
+                </td>
+              </tr>
+              <tr>
+                <td>FORCE_PROMPT_CACHING_5M</td>
+                <td class="prose">
+                  set to <code>1</code> for <code>claude</code> agents, so they write 5-minute prompt cache,
+                  overriding the <code>promptCacheTtl</code> and <code>subagentPromptCacheTtl</code> settings.
+                  Not set when <code>FORCE_PROMPT_CACHING_5M</code>, <code>CLAUDE_CODE_PROMPT_CACHE_TTL</code>,
+                  <code>CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL</code>, <code>ENABLE_PROMPT_CACHING_1H</code> or
+                  <code>ENABLE_PROMPT_CACHING_1H_BEDROCK</code> is already in revmux's environment
                 </td>
               </tr>
             </tbody>
@@ -306,6 +339,9 @@ claude/opus:high         fully specified
 codex/gpt-6.2-sol          effort falls back to the profile's, then the binary's
 codex:high               codex's default model at high effort
 agy/gemini-4-neon:high   an agy model family at one of its efforts
+opencode/openrouter/deepseek/deepseek-v4-flash:high
+                         opencode's own provider/model, effort as its #variant
+opencode/ollama/qwen3:8b an opencode model id with a colon of its own
 claude/                  <span class="c-crimson">refused: a second spelling of `claude`</span>
 claude/opus:hgih         <span class="c-crimson">refused: not an effort</span></pre>
         <div class="scroll-x">
@@ -314,13 +350,14 @@ claude/opus:hgih         <span class="c-crimson">refused: not an effort</span></
               <tr><th>vocabulary</th><th>values</th></tr>
             </thead>
             <tbody>
-              <tr><td>executors</td><td class="prose"><code>claude</code>, <code>codex</code>, <code>agy</code></td></tr>
+              <tr><td>executors</td><td class="prose"><code>claude</code>, <code>codex</code>, <code>agy</code>, <code>opencode</code></td></tr>
               <tr><td>efforts</td><td class="prose"><code>low</code>, <code>medium</code>, <code>high</code>, <code>xhigh</code>, <code>max</code></td></tr>
             </tbody>
           </table>
         </div>
         <p class="small">
-          Parses on the first <code>/</code> and the last <code>:</code>. A stage resolves through its
+          Parses on the first <code>/</code> and the last <code>:</code>; a suffix that is not an effort is a load
+          error, except under <code>opencode/</code>, where it stays part of the model and a typo fails at launch. A stage resolves through its
           <code>stages:</code> override, then the stage file's own <code>model:</code>, then the profile's. An
           entry naming a different binary than the profile brings its own model rather than inheriting one
           belonging to the other; effort carries across, since it belongs to neither model. Ask
@@ -427,7 +464,7 @@ claude/opus:hgih         <span class="c-crimson">refused: not an effort</span></
               <tr><td>scope</td><td class="prose"><code>task</code>, <code>run</code> and <code>scope_path</code> for this round</td></tr>
               <tr><td>sources.expected</td><td class="prose">how many sources the roster named</td></tr>
               <tr><td>sources.reported</td><td class="prose">how many came back</td></tr>
-              <tr><td>sources.degraded</td><td class="prose">agent names that failed twice</td></tr>
+              <tr><td>sources.degraded</td><td class="prose">names of the agents that did not report</td></tr>
               <tr><td>sources.agents[]</td><td class="prose">per agent: lenses, executor, requested and actual model, effort, tokens, raised, degraded</td></tr>
               <tr><td>findings[]</td><td class="prose">the report, filtered by <code>--min-confidence</code></td></tr>
               <tr><td>findings[].file</td><td class="prose">path relative to the working directory</td></tr>
@@ -442,15 +479,19 @@ claude/opus:hgih         <span class="c-crimson">refused: not an effort</span></
               <tr><td>findings[].reason</td><td class="prose">the verifier's one-line account of its verdict; empty when it gave none or nobody checked it</td></tr>
               <tr><td>open_questions[]</td><td class="prose">what a reviewer could not settle from the code</td></tr>
               <tr><td>pre_existing[]</td><td class="prose">real, but not introduced by this change</td></tr>
-              <tr><td>immaterial[]</td><td class="prose">true and not worth acting on</td></tr>
+              <tr><td>immaterial[]</td><td class="prose">true and not worth acting on; for a file-less finding on a filed item, true but does not bear on the decision asked for</td></tr>
               <tr><td>rejected[]</td><td class="prose">judged not real, kept with its reason</td></tr>
-              <tr><td>stats</td><td class="prose">timings, total tokens, and per-stage duration with the runner each resolved to</td></tr>
+              <tr><td>stats</td><td class="prose">timings, total tokens, and per-stage duration, tokens and the runner each resolved to</td></tr>
             </tbody>
           </table>
         </div>
         <p class="small">
           Empty lists are emitted as arrays rather than <code>null</code>. The four side arrays are not filtered
-          by <code>--min-confidence</code> and do not affect the exit code.
+          by <code>--min-confidence</code> and do not affect the exit code. The per-stage list is
+          <code>stats.stages</code> in the report and stage snapshots, and the top-level <code>stages</code> in
+          <code>manifest.json</code>. Its tokens add up to the run total, which is <code>stats.tokens</code> in the
+          report and stage snapshots and the top-level <code>tokens</code> in <code>manifest.json</code>. A snapshot
+          lists only the stages finished when it was written.
         </p>
 
         <h2 id="verdicts">Verdicts <a class="anchor" href="#verdicts">#</a></h2>
@@ -463,7 +504,7 @@ claude/opus:hgih         <span class="c-crimson">refused: not an effort</span></
               <tr><td>confirmed</td><td class="prose">checked against the code and it stands</td></tr>
               <tr><td>refined</td><td class="prose">real, with the severity, the location or the claim corrected</td></tr>
               <tr><td>rejected</td><td class="prose">does not hold; moved to <code>rejected</code></td></tr>
-              <tr><td>immaterial</td><td class="prose">true and not worth acting on; moved to <code>immaterial</code></td></tr>
+              <tr><td>immaterial</td><td class="prose">true and not worth acting on; for a file-less finding on a filed item, true but does not bear on the decision asked for; moved to <code>immaterial</code></td></tr>
               <tr><td>pre_existing</td><td class="prose">real but not introduced here; moved to <code>pre_existing</code></td></tr>
               <tr><td>unverified</td><td class="prose">nobody checked it: the stage was skipped with <code>--no-verify</code>, its verifier group failed, or the model returned no usable verdict for it</td></tr>
             </tbody>
@@ -482,10 +523,12 @@ claude/opus:hgih         <span class="c-crimson">refused: not an effort</span></
               <tr>
                 <td>2</td>
                 <td class="prose">
-                  tool error: bad config, unreadable prompt tree, an omitted <code>--run</code>, a round with no
+                  tool error: an unknown word or flag on the command line, bad config, unreadable prompt tree, an
+                  omitted <code>--run</code>, a round with no
                   <code>input/</code> or an empty <code>scope.md</code>, a round that already ran or is being
-                  written by another run, an unwritable artifact, every source degraded, or a delivered
-                  <code>SIGINT</code> or <code>SIGTERM</code>
+                  written by another run, an unwritable artifact, every source degraded, or a
+                  <code>SIGINT</code> or <code>SIGTERM</code> delivered to a review. <code>revmux web</code> and
+                  <code>revmux attach</code> exit <code>0</code> on either signal
                 </td>
               </tr>
             </tbody>
@@ -509,13 +552,13 @@ claude/opus:hgih         <span class="c-crimson">refused: not an effort</span></
         <h2 id="archive">Run archive <a class="anchor" href="#archive">#</a></h2>
         <pre class="code">&lt;tasks-dir&gt;/&lt;task&gt;/&lt;run&gt;/
 ├── manifest.json      resolved roster, prompt provenance and hashes, requested vs actual model,
-│                      timings. Created empty as the run starts and filled in when it finishes,
-│                      so it doubles as the marker claiming the round
+│                      per-agent and per-stage tokens, timings. Created empty as the run starts
+│                      and filled in when it finishes, so it doubles as the marker claiming the round
 ├── prompts/agents/    the composed prompt each agent received, post-substitution
 ├── prompts/stages/    synthesis and one file per verify group
 ├── prompts/input-profile.md  the project profile's bytes, when the round inherited one
 ├── stages/            1-found.json, 2-synthesized.json, 3-verified.json
-├── events.jsonl       stalls, retries, degrades, stage transitions
+├── events.jsonl       what resolved, stalls, retries, degrades, stage transitions, a cancel
 ├── agents/            verbatim tees: &lt;agent&gt;.jsonl, &lt;agent&gt;.log, &lt;agent&gt;.retry.jsonl
 └── report.md, findings.json</pre>
         <p class="small">
@@ -551,7 +594,7 @@ claude/opus:hgih         <span class="c-crimson">refused: not an effort</span></
               <tr><td><kbd>home</kbd> <kbd>end</kbd> <kbd>g</kbd> <kbd>G</kbd></td><td class="prose">top, bottom</td></tr>
               <tr><td><kbd>/</kbd></td><td class="prose">filter findings</td></tr>
               <tr><td><kbd>esc</kbd></td><td class="prose">leave the input viewer or a filter; never quits</td></tr>
-              <tr><td><kbd>q</kbd></td><td class="prose">quit, once the report is in</td></tr>
+              <tr><td><kbd>q</kbd></td><td class="prose">quit, once the report is in; under <code>revmux attach</code>, before that too</td></tr>
               <tr><td><kbd>ctrl+c</kbd></td><td class="prose">quit, at any point</td></tr>
             </tbody>
           </table>

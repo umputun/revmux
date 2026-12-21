@@ -34,17 +34,26 @@ done
 claude='{name: "base", runner: {executor: "claude"}, roster: [{executor: "claude"}], stages: [{executor: "claude"}]}'
 local='{name: "local", runner: {executor: "claude"}, roster: [{executor: "codex"}], stages: [{executor: "claude"}]}'
 staged='{name: "staged", runner: {executor: "claude"}, roster: [{executor: "claude"}], stages: [{name: "synthesis", executor: "codex"}, {name: "verify", executor: "agy"}]}'
+oc='{name: "oc", runner: {executor: "claude"}, roster: [{executor: "opencode"}], stages: [{executor: "claude"}]}'
 if [ -n "$dir" ]; then
     jq -n "{knobs: [{name: \"profile\", value: \"local\"}], profiles: [$claude, $local]}"
     exit 0
 fi
-jq -n "{knobs: [{name: \"profile\", value: \"base\"}], profiles: [$claude, $staged]}"
+jq -n "{knobs: [{name: \"profile\", value: \"base\"}], profiles: [$claude, $staged, $oc]}"
 FAKE
 printf '#!/bin/sh\nexit 0\n' > "$work/models/claude"
 printf '#!/bin/sh\nexit 0\n' > "$work/models/codex"
 chmod +x "$work/bin/revmux" "$work/models/claude" "$work/models/codex"
 mkdir -p "$work/claude-only"
 ln -s "$work/models/claude" "$work/claude-only/claude"
+# one directory per opencode the version check must tell apart, each beside claude
+for v in "opencode v2.4.3" "1.18.23" "garbage"; do
+    d="$work/oc-$(printf '%s' "$v" | tr -c 'a-z0-9' '_')"
+    mkdir -p "$d"
+    ln -s "$work/models/claude" "$d/claude"
+    printf '#!/bin/sh\necho "%s"\n' "$v" > "$d/opencode"
+    chmod +x "$d/opencode"
+done
 
 export FAKE_ARGV="$work/argv"
 base_path="$work/bin:/usr/bin:/bin"
@@ -130,6 +139,17 @@ done
 run "$work/claude-only" staged --no-synthesis --no-verify
 [ "$code" -eq 0 ] || fail "both stages off: exit $code, out: $out, stderr: $err"
 expect_line "both stages off" "$out" "ok: true"
+
+# regression: an opencode 1.x on PATH passed, then failed every attempt on flags only v2 has
+run "$work/oc-opencode_v2_4_3" oc
+[ "$code" -eq 0 ] || fail "opencode v2: exit $code, out: $out"
+expect_line "opencode v2" "$out" "opencode: $work/oc-opencode_v2_4_3/opencode"
+run "$work/oc-1_18_23" oc
+[ "$code" -eq 1 ] || fail "opencode 1.x: exit $code, want 1"
+expect_line "opencode 1.x" "$out" "opencode: $work/oc-1_18_23/opencode is version 1 - revmux needs opencode v2"
+run "$work/oc-garbage" oc
+[ "$code" -eq 1 ] || fail "opencode of unknown version: exit $code, want 1"
+expect_line "opencode of unknown version" "$out" "opencode: $work/oc-garbage/opencode is of unknown version - revmux needs opencode v2"
 
 usage_cases=(
     "option without a value|--config-dir"

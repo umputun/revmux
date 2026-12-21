@@ -408,9 +408,10 @@ func List(root string) ([]string, error) {
 	return out, nil
 }
 
-// CheckContained verifies a path resolves to somewhere inside the tasks root, which the lexical check on
-// a name cannot do. It applies where a path string is all there is; nothing that writes uses it, since a
-// resolve followed by a write is two operations and the rename in between is the whole attack.
+// CheckContained verifies a path resolves to somewhere inside root, which the lexical check on a name
+// cannot do: the tasks root for a name, one round for an input the web viewer shows. It applies where a
+// path string is all there is; nothing that writes uses it, since a resolve followed by a write is two
+// operations and the rename in between is the whole attack.
 func CheckContained(root, path string) error {
 	realPath, err := filepath.EvalSymlinks(path)
 	if err != nil {

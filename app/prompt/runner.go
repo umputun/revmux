@@ -19,7 +19,8 @@ type Runner struct {
 // `codex/gpt-6.2-sol`, `codex:high`. The executor is mandatory and closed, so the value validates
 // itself; a trailing slash is rejected rather than accepted as a second spelling of the bare binary.
 // It splits on the first slash, so a model name carrying one survives, and on the last colon, whose
-// suffix must be a real effort — a typo'd `:hgih` is a load error, not part of the model name.
+// suffix must be a real effort — a typo'd `:hgih` is a load error, not part of the model name. opencode
+// is the exception: its model ids carry colons of their own, so there a non-effort suffix is the model's.
 func parseRunner(s string) (Runner, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -28,9 +29,14 @@ func parseRunner(s string) (Runner, error) {
 
 	out := Runner{}
 	if i := strings.LastIndex(s, ":"); i >= 0 {
-		out.Effort, s = s[i+1:], s[:i]
-		if !slices.Contains(efforts, out.Effort) {
-			return Runner{}, fmt.Errorf("unknown effort %q, want one of %v", out.Effort, efforts)
+		switch effort := s[i+1:]; {
+		case slices.Contains(efforts, effort):
+			out.Effort, s = effort, s[:i]
+		case strings.HasPrefix(s, executorOpencode+"/"):
+			// opencode's own model ids carry colons (`ollama/qwen3:8b`, `openrouter/…:free`), so a suffix
+			// that is no effort stays part of the model; a typo there fails at launch rather than at load
+		default:
+			return Runner{}, fmt.Errorf("unknown effort %q, want one of %v", effort, efforts)
 		}
 	}
 

@@ -7,7 +7,7 @@ conventions.
 
 - `skills/revmux/SKILL.md` — the review skill
 - `skills/revmux/references/` — `task-dir.md`, `invocation.md`, `output.md`, `present.md`, `pr.md`,
-  `triage.md`, `loop.md`
+  `triage.md`, `loop.md`, `round.md`, `fix.md`, `archive.md`, `self.md`
 - `skills/revmux/scripts/` — `preflight.sh`, `task-state.sh`, `launch-revmux.sh`, `analyze-corpus.py`,
   `agentdeck-window.sh`
 
@@ -20,6 +20,8 @@ conventions.
   profile except `claude-only` does. `preflight.sh <profile>` answers it for the profile that will run
 - `agy` — needed by `comprehensive-plus` and by any profile, roster entry or stage naming it in a
   `model:`
+- `opencode` v2 — needed by any profile, roster entry or stage naming it in a `model:`; no shipped
+  profile does. Sign it in with `opencode auth login`
 - `jq` — optional. `preflight.sh` and `task-state.sh` use it when present and fall back without it
 - `python3` — for `analyze-corpus.py` only, which self mode runs. Standard library alone, no packages
 - a supported terminal, for overlay mode only: Rex, agterm, tmux, Zellij, herdr, kitty, wezterm, cmux,
@@ -49,6 +51,7 @@ installing the plugin so the marketplace package is the only one Codex loads.
 /revmux final              the pre-merge profile, nothing below major
 /revmux lenses docs,impl   a composed lens set
 /revmux watch              run with the TUI in a terminal overlay
+/revmux web                run in the background and get a link to a local web page
 ```
 
 The skill resolves the scope, opens a round with `revmux new`, writes the context at the paths it
@@ -59,11 +62,12 @@ round on the same task; revmux carries the prior rounds into every prompt itself
 
 - Script paths resolve from the installed skill's absolute path in Codex's available-skills catalogue,
   instead of `$CLAUDE_SKILL_DIR`
-- `AskUserQuestion` is replaced by numbered-list prompts, the Codex convention
-- `EnterPlanMode` is replaced by an inline markdown plan plus an explicit confirmation before any
-  file is modified
-- the live progress feed is polled off the running command's own stdout, since Codex has nothing that
-  wakes an agent when a file grows; Claude Code arms a `Monitor` on the round's event log instead
+- `AskUserQuestion` is replaced by `request_user_input` when it is available, otherwise by one concise
+  question the turn stops on
+- the subagent is spawned with the collaboration tool, without overriding its model or reasoning effort
+- the review runs in a yielded command session, and the live progress feed is a second yielded session over
+  the round's event log, read with bounded waits and stopped when the review exits; Claude Code arms a
+  `Monitor` on that log instead
 
 Everything else — the round's context files, the flags, the JSON shape, the exit codes, the overlay
 launcher and every reference file — is identical between the two.

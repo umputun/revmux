@@ -30,9 +30,12 @@ type runSpec struct {
 	// it reasons, and the only proof it is alive is its rollout file, which proc knows nothing about.
 	// Called once, before anything can stall.
 	shareTouch func(func())
+	// env is appended to the scrubbed environment, for a CLI whose per-run settings travel there:
+	// opencode reads its inline config from OPENCODE_CONFIG_CONTENT and has no flag for it.
+	env []string
 }
 
-// proc is the machinery Claude, Codex and Agy share: start, idle watchdog, process-group teardown, line
+// proc is the machinery Claude, Codex, Agy and Opencode share: start, idle watchdog, process-group teardown, line
 // reading. It holds immutable configuration only — one instance serves every roster entry concurrently,
 // so any per-run state would be a data race.
 type proc struct {
@@ -72,7 +75,7 @@ func (p *proc) run(ctx context.Context, req Request, spec runSpec) (Result, erro
 		defer idle.Stop()
 	}
 
-	run, err := p.start(runCtx, spec.argv, req.Prompt)
+	run, err := p.start(runCtx, spec, req.Prompt)
 	if err != nil {
 		return Result{}, err
 	}
@@ -135,9 +138,9 @@ func (p *proc) rawSink(buf *strings.Builder, extra io.Writer) io.Writer {
 	return io.MultiWriter(buf, extra)
 }
 
-func (p *proc) start(ctx context.Context, argv []string, prompt string) (*procRun, error) {
-	cmd := p.runner.Command(ctx, p.bin, argv...)
-	cmd.Env = p.childEnv()
+func (p *proc) start(ctx context.Context, spec runSpec, prompt string) (*procRun, error) {
+	cmd := p.runner.Command(ctx, p.bin, spec.argv...)
+	cmd.Env = append(p.childEnv(), spec.env...)
 	cmd.Dir = p.opts.WorkDir
 	cmd.Stdin = strings.NewReader(prompt)
 

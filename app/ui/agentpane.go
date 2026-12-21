@@ -1,5 +1,7 @@
 package ui
 
+import "github.com/charmbracelet/lipgloss"
+
 func (m Model) agentLinesAt(tab int) []string {
 	a := m.focusedAt(tab)
 	if a == nil {
@@ -16,7 +18,8 @@ func (m Model) agentLinesAt(tab int) []string {
 	out := make([]string, 0, len(a.lines))
 	for _, e := range a.lines {
 		head := m.style.muted.Render(e.at.Format(timeFormat)) + " "
-		out = append(out, Wrap(head, markdown(e.text), m.view.width())...)
+		rows := Wrap(head, markdown(e.text), m.view.width())
+		out = append(out, plainInline.closeRows(rows, lipgloss.Width(head), "")...)
 	}
 	return out
 }

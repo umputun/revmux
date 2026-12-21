@@ -35,6 +35,7 @@ const fallbackCols = 120
 type progress struct {
 	w       io.Writer
 	roster  []prompt.AgentSpec
+	roots   ui.DisplayRoots
 	beats   map[string]time.Time // when each agent last put anything in the log
 	pending map[string]string    // each agent's newest tool call, held for its next heartbeat
 }
@@ -95,7 +96,7 @@ func (pr *progress) finish(rep finding.Report, err error) {
 	}
 	at := rep.Stats.FinishedAt.Format(progressTimeFormat)
 	for _, what := range []string{"── complete ──", pr.sourceLine(rep), pr.findingLine(rep)} {
-		for _, line := range ui.Wrap(at+" "+pr.prefix(""), what, pr.cols()) {
+		for _, line := range ui.Wrap(at+" "+pr.prefix(""), ui.VisibleText(what), pr.cols()) {
 			_, _ = fmt.Fprintln(pr.w, line)
 		}
 	}
@@ -138,8 +139,8 @@ func (pr *progress) findingLine(rep finding.Report) string {
 	return fmt.Sprintf("%d findings: %s", len(rep.Findings), strings.Join(parts, ", "))
 }
 
-// line renders one event. Every EventKind needs a case here and in the TUI, or it is invisible in
-// one of the two renderers.
+// line renders one event. Every EventKind needs a case here, in the TUI and in app/web, or it is
+// invisible in one of the three renderers.
 func (pr *progress) line(ev pipeline.Event) string {
 	var what string
 	switch ev.Kind {
@@ -181,6 +182,10 @@ func (pr *progress) line(ev pipeline.Event) string {
 		return ""
 	case pipeline.EventRateLimit:
 		what = "rate limited: " + ev.Text
+	case pipeline.EventResolved:
+		return pr.launch(ev)
+	case pipeline.EventRunCanceled:
+		what = "── canceled during " + ev.Stage + ": " + ev.Text + " ──"
 	default:
 		return ""
 	}
@@ -191,7 +196,28 @@ func (pr *progress) line(ev pipeline.Event) string {
 	// **any** line counts as life, not just a heartbeat: an agent narrating steadily is visibly alive
 	// already, and charging it a tool-call line every interval buries what it is saying
 	pr.beat(ev.Agent, ev.At)
-	return strings.Join(ui.Wrap(ev.At.Format(progressTimeFormat)+" "+pr.prefix(ev.Agent), what, pr.cols()), "\n")
+	return strings.Join(ui.Wrap(ev.At.Format(progressTimeFormat)+" "+pr.prefix(ev.Agent), ui.VisibleText(what), pr.cols()), "\n")
+}
+
+// launch prints the launch block unwrapped and without the agent column: a path split across rows is one
+// a reader cannot copy, and a terminal soft-wraps an overlong row on its own.
+func (pr *progress) launch(ev pipeline.Event) string {
+	if ev.Launch == nil {
+		return ""
+	}
+	stamp := ev.At.Format(progressTimeFormat) + " "
+	indent := strings.Repeat(" ", len(stamp))
+	var out []string
+	for _, rows := range pr.roots.Items(*ev.Launch) {
+		for i, row := range rows {
+			head := indent
+			if i == 0 {
+				head = stamp
+			}
+			out = append(out, head+row)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // cols is the terminal width, COLUMNS first so a caller can pin it and a test can be deterministic.
@@ -219,7 +245,7 @@ func (pr *progress) prefix(agent string) string {
 		}
 		return strings.Repeat(" ", width+2)
 	}
-	return pr.paint(agent) + strings.Repeat(" ", max(0, width-lipgloss.Width(agent))) + "  "
+	return pr.paint(agent) + strings.Repeat(" ", max(0, width-lipgloss.Width(ui.VisibleText(agent)))) + "  "
 }
 
 // minNameWidth is the floor the column holds whatever the roster is called, so the derived
@@ -233,7 +259,7 @@ const minNameWidth = len("verify root")
 func (pr *progress) nameWidth() int {
 	width := 0
 	for _, spec := range pr.roster {
-		width = max(width, lipgloss.Width(spec.Name))
+		width = max(width, lipgloss.Width(ui.VisibleText(spec.Name)))
 	}
 	if width == 0 {
 		return 0
@@ -247,8 +273,8 @@ func (pr *progress) nameWidth() int {
 func (pr *progress) paint(agent string) string {
 	for _, spec := range pr.roster {
 		if spec.Name == agent {
-			return spec.Paint(agent)
+			return spec.Paint(ui.VisibleText(agent))
 		}
 	}
-	return prompt.DerivedSpec(agent).Paint(agent)
+	return prompt.DerivedSpec(agent).Paint(ui.VisibleText(agent))
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -53,17 +54,110 @@ func TestPipeline_Run(t *testing.T) {
 
 	seen := <-events
 	require.NotEmpty(t, seen)
-	assert.Equal(t, EventStage, seen[0].Kind, "the stage change opens the run")
+	require.Greater(t, len(seen), 2)
+	assert.Equal(t, EventResolved, seen[0].Kind, "what the run resolved opens it")
+	assert.Equal(t, EventStage, seen[1].Kind, "the stage change follows")
 
 	// the roster runs concurrently, so agents interleave; what is fixed is each agent's own sequence
 	byAgent := map[string][]EventKind{}
-	for _, ev := range seen[1:] {
+	for _, ev := range seen[2:] {
 		byAgent[ev.Agent] = append(byAgent[ev.Agent], ev.Kind)
 	}
 	assert.Equal(t, map[string][]EventKind{
 		"bugs": {EventAgentStarted, EventFindings, EventAgentDone},
 		"impl": {EventAgentStarted, EventFindings, EventAgentDone},
 	}, byAgent)
+}
+
+func TestPipeline_Run_launch(t *testing.T) {
+	h := newHarnessWith(t, map[string]string{"prompts/profiles/testprof.md": codexStageProfile})
+	h.cfg.NoSynthesis, h.cfg.NoVerify = false, true
+	h.cfg.NewRunner = h.runner(map[string]executor.Result{
+		"bugs":         {StructuredOutput: findingsJSON(``)},
+		"impl":         {StructuredOutput: findingsJSON(``)},
+		stageSynthesis: {StructuredOutput: json.RawMessage(`{"findings":[]}`)},
+	})
+	source := func(rel string) string {
+		origin, ok := h.cfg.Set.Origin(rel)
+		require.True(t, ok, rel)
+		return origin.Source
+	}
+
+	p := New(h.cfg)
+	drain(p)
+	_, err := p.Run(context.Background())
+	require.NoError(t, err)
+
+	evs := h.archivedEvents(t)
+	require.Greater(t, len(evs), 1)
+	assert.Equal(t, EventResolved, evs[0].Kind)
+	assert.Equal(t, EventStage, evs[1].Kind, "the record is written before find starts")
+	require.NotNil(t, evs[0].Launch)
+	assert.Equal(t, Launch{
+		Task: "pr-1", Run: "round-1",
+		Profile: LaunchPrompt{Name: "testprof", Layer: prompt.LayerProject, Source: source("prompts/profiles/testprof.md")},
+		Stages: []LaunchPrompt{
+			{Name: stageSynthesis, Runner: "codex/gpt-5.6-sol:high", Layer: prompt.LayerEmbedded},
+			{Name: stageVerify, Skipped: true, Layer: prompt.LayerEmbedded},
+		},
+		Agents: []LaunchAgent{
+			{Name: "bugs", Runner: "codex/gpt-5.6-sol:high", Lenses: []string{"bugs"}, Color: "6"},
+			{Name: "impl", Runner: "codex/gpt-5.6-sol:high", Lenses: []string{"impl"}, Color: "2"},
+		},
+		Lenses: []LaunchPrompt{
+			{Name: "bugs", Layer: prompt.LayerProject, Source: source("lenses/bugs.md")},
+			{Name: "impl", Layer: prompt.LayerProject, Source: source("lenses/impl.md")},
+		},
+	}, *evs[0].Launch)
+}
+
+func TestPipeline_Run_launchColors(t *testing.T) {
+	h := newHarnessWith(t, map[string]string{"prompts/profiles/testprof.md": mixedColorProfile})
+	h.cfg.NewRunner = h.runner(map[string]executor.Result{
+		"bugs": {StructuredOutput: findingsJSON(``)},
+		"impl": {StructuredOutput: findingsJSON(``)},
+	})
+
+	p := New(h.cfg)
+	drain(p)
+	_, err := p.Run(context.Background())
+	require.NoError(t, err)
+
+	launch := h.archivedEvents(t)[0].Launch
+	require.NotNil(t, launch)
+	require.Len(t, launch.Agents, 3)
+	assert.Equal(t, "6", launch.Agents[0].Color)
+	assert.Equal(t, "5", launch.Agents[1].Color)
+	assert.Equal(t, "#ff8800", launch.Agents[2].Color)
+}
+
+func TestPipeline_Run_launchListsEachDiskLensOnce(t *testing.T) {
+	h := newHarnessWith(t, map[string]string{"prompts/profiles/testprof.md": sharedLensProfile})
+	h.cfg.NewRunner = h.runner(map[string]executor.Result{
+		"bugs": {StructuredOutput: findingsJSON(``)},
+	})
+	bugs, ok := h.cfg.Set.Origin("lenses/bugs.md")
+	require.True(t, ok)
+	adversarial, ok := h.cfg.Set.Origin("lenses/adversarial.md")
+	require.True(t, ok)
+	require.Equal(t, prompt.LayerEmbedded, adversarial.Layer, "the fixture needs one lens only the binary carries")
+
+	p := New(h.cfg)
+	drain(p)
+	_, err := p.Run(context.Background())
+	require.NoError(t, err)
+
+	evs := h.archivedEvents(t)
+	require.NotEmpty(t, evs)
+	require.NotNil(t, evs[0].Launch)
+	assert.Equal(t, []LaunchPrompt{{Name: "bugs", Layer: prompt.LayerProject, Source: bugs.Source}}, evs[0].Launch.Lenses)
+}
+
+func TestRunnerSpec_String(t *testing.T) {
+	assert.Equal(t, "claude", RunnerSpec{Executor: "claude"}.String())
+	assert.Equal(t, "codex:high", RunnerSpec{Executor: "codex", Effort: "high"}.String())
+	assert.Equal(t, "claude/opus:xhigh", RunnerSpec{Executor: "claude", Model: "opus", Effort: "xhigh"}.String())
+	assert.Equal(t, "agy/gemini", RunnerSpec{Executor: "agy", Model: "gemini"}.String())
 }
 
 func TestPipeline_Run_stats(t *testing.T) {
@@ -87,6 +181,8 @@ func TestPipeline_Run_stats(t *testing.T) {
 	assert.Positive(t, rep.Stats.Stages[0].DurationMS)
 	assert.Empty(t, rep.Stats.Stages[0].Executor, "find has one runner per roster entry, not one of its own")
 	assert.Equal(t, 10, rep.Stats.Tokens)
+	assert.Equal(t, 10, rep.Stats.Stages[0].Tokens, "find carries its agents' sum, 7 + 3")
+	assertStageTokensSum(t, rep)
 }
 
 // a profile can override which binary runs a stage, so a finished round that does not record the
@@ -95,10 +191,10 @@ func TestPipeline_Run_recordsTheStageRunner(t *testing.T) {
 	h := newHarnessWith(t, map[string]string{"prompts/profiles/testprof.md": codexStageProfile})
 	h.cfg.NoSynthesis, h.cfg.NoVerify = false, false
 	h.cfg.NewRunner = h.runner(map[string]executor.Result{
-		"bugs":         {StructuredOutput: findingsJSON(`{"file":"a.go","line":1,"severity":"major","confidence":90,"title":"x"}`)},
-		"impl":         {StructuredOutput: findingsJSON(``)},
-		stageSynthesis: {StructuredOutput: json.RawMessage(`{"findings":[{"merged_ids":["bugs-1"],"file":"a.go","line":1,"severity":"major","confidence":90,"title":"x","body":"b"}]}`)},
-		stageVerify:    {StructuredOutput: json.RawMessage(`{"verdicts":[{"id":"bugs-1","verdict":"confirmed"}]}`)},
+		"bugs":         {StructuredOutput: findingsJSON(`{"file":"a.go","line":1,"severity":"major","confidence":90,"title":"x"}`), Tokens: 100},
+		"impl":         {StructuredOutput: findingsJSON(``), Tokens: 40},
+		stageSynthesis: {StructuredOutput: json.RawMessage(`{"findings":[{"merged_ids":["bugs-1"],"file":"a.go","line":1,"severity":"major","confidence":90,"title":"x","body":"b"}]}`), Tokens: 200},
+		stageVerify:    {StructuredOutput: json.RawMessage(`{"verdicts":[{"id":"bugs-1","verdict":"confirmed"}]}`), Tokens: 25},
 	})
 
 	p := New(h.cfg)
@@ -117,6 +213,10 @@ func TestPipeline_Run_recordsTheStageRunner(t *testing.T) {
 	assert.Equal(t, "high", byName[stageSynthesis].Effort)
 	assert.Equal(t, "codex", byName[stageVerify].Executor)
 	assert.Equal(t, "gpt-5.6-sol", byName[stageVerify].Model)
+
+	assert.Equal(t, map[string]int{stageFind: 140, stageSynthesis: 200, stageVerify: 25}, stageTokens(rep),
+		"each stage carries what it spent, never a running total")
+	assertStageTokensSum(t, rep)
 }
 
 func TestNew_stagger(t *testing.T) {
@@ -209,6 +309,164 @@ func TestPipeline_Run_degrade(t *testing.T) {
 		rep, err := p.Run(context.Background())
 		require.ErrorIs(t, err, errNoSources)
 		assert.Empty(t, rep.Findings)
+	})
+}
+
+func TestPipeline_Run_canceled(t *testing.T) {
+	errInterrupt := errors.New("interrupt signal received")
+	synthesized := executor.Result{StructuredOutput: json.RawMessage(
+		`{"findings":[{"merged_ids":["bugs-1"],"file":"a.go","line":1,"severity":"major","confidence":90,"title":"x","body":"b"}]}`)}
+	verified := executor.Result{StructuredOutput: json.RawMessage(`{"verdicts":[{"id":"bugs-1","verdict":"confirmed"}]}`)}
+	bugs := executor.Result{StructuredOutput: findingsJSON(`{"file":"a.go","line":1,"severity":"major","confidence":90,"title":"x"}`)}
+
+	// regression: a cancel during find started synthesis under the dead context and logged no end
+	for _, tc := range []struct {
+		name                  string
+		noSynthesis, noVerify bool
+	}{
+		{name: "every stage enabled"},
+		{name: "no synthesis", noSynthesis: true},
+		{name: "no synthesis and no verify", noSynthesis: true, noVerify: true},
+	} {
+		t.Run("a cancel during find starts no later stage, "+tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.cfg.NoSynthesis, h.cfg.NoVerify = tc.noSynthesis, tc.noVerify
+			ctx, cancel := context.WithCancelCause(context.Background())
+			defer cancel(nil)
+			factory, prompts := h.cancelingRunner(cancelPlan{
+				fixtures: map[string]executor.Result{"bugs": bugs, stageSynthesis: synthesized, stageVerify: verified},
+				trigger:  "lens bugs", blocking: []string{"lens impl"}, cancel: cancel, cause: errInterrupt,
+			})
+			h.cfg.NewRunner = factory
+
+			p := New(h.cfg)
+			drain(p)
+			_, err := p.Run(ctx)
+			require.ErrorIs(t, err, errInterrupt)
+			assert.Contains(t, err.Error(), "canceled during find")
+
+			for _, text := range prompts() {
+				assert.NotContains(t, text, synthesisMarker)
+				assert.NotContains(t, text, verifyMarker)
+			}
+			evs := h.archivedEvents(t)
+			for _, ev := range evs {
+				if ev.Kind == EventStage {
+					assert.Equal(t, stageFind, ev.Stage, "no later stage is announced")
+				}
+			}
+			require.NotEmpty(t, evs)
+			last := evs[len(evs)-1]
+			assert.Equal(t, EventRunCanceled, last.Kind)
+			assert.Equal(t, stageFind, last.Stage)
+			assert.Equal(t, "interrupt signal received", last.Text)
+			assert.NotNil(t, h.get(task.FoundFile), "the partial find snapshot stays in the archive")
+		})
+	}
+
+	t.Run("a cancel during synthesis starts no verify", func(t *testing.T) {
+		h := newHarness(t)
+		h.cfg.NoSynthesis, h.cfg.NoVerify = false, false
+		ctx, cancel := context.WithCancelCause(context.Background())
+		defer cancel(nil)
+		factory, prompts := h.cancelingRunner(cancelPlan{
+			fixtures: map[string]executor.Result{
+				"bugs": bugs, "impl": {StructuredOutput: findingsJSON(``)}, stageSynthesis: synthesized, stageVerify: verified,
+			},
+			trigger: synthesisMarker, blocking: []string{synthesisMarker}, cancel: cancel, cause: errInterrupt,
+		})
+		h.cfg.NewRunner = factory
+
+		p := New(h.cfg)
+		drain(p)
+		_, err := p.Run(ctx)
+		require.ErrorIs(t, err, errInterrupt)
+		assert.Contains(t, err.Error(), "canceled during synthesis")
+
+		for _, text := range prompts() {
+			assert.NotContains(t, text, verifyMarker)
+		}
+		evs := h.archivedEvents(t)
+		require.NotEmpty(t, evs)
+		assert.Equal(t, EventRunCanceled, evs[len(evs)-1].Kind)
+		assert.Equal(t, stageSynthesis, evs[len(evs)-1].Stage)
+		assert.NotNil(t, h.get(task.FoundFile))
+		assert.Nil(t, h.get(task.SynthesizedFile), "an interrupted synthesis has no snapshot to keep")
+	})
+
+	t.Run("a cancel during verify returns no report", func(t *testing.T) {
+		h := newHarness(t)
+		h.cfg.NoSynthesis, h.cfg.NoVerify = false, false
+		ctx, cancel := context.WithCancelCause(context.Background())
+		defer cancel(nil)
+		factory, _ := h.cancelingRunner(cancelPlan{
+			fixtures: map[string]executor.Result{
+				"bugs": bugs, "impl": {StructuredOutput: findingsJSON(``)}, stageSynthesis: synthesized, stageVerify: verified,
+			},
+			trigger: verifyMarker, cancel: cancel, cause: errInterrupt,
+		})
+		h.cfg.NewRunner = factory
+
+		p := New(h.cfg)
+		drain(p)
+		rep, err := p.Run(ctx)
+		require.ErrorIs(t, err, errInterrupt)
+		assert.Contains(t, err.Error(), "canceled during verify")
+		assert.Empty(t, rep.Findings)
+
+		evs := h.archivedEvents(t)
+		require.NotEmpty(t, evs)
+		assert.Equal(t, Event{Kind: EventRunCanceled, Stage: stageVerify, Text: "interrupt signal received"},
+			Event{Kind: evs[len(evs)-1].Kind, Stage: evs[len(evs)-1].Stage, Text: evs[len(evs)-1].Text})
+		assert.NotNil(t, h.get(task.VerifiedFile), "the verdicts that did come back stay in the archive")
+	})
+
+	t.Run("a cancel that degrades every source is reported as the cancel", func(t *testing.T) {
+		h := newHarness(t)
+		ctx, cancel := context.WithCancelCause(context.Background())
+		defer cancel(nil)
+		factory, _ := h.cancelingRunner(cancelPlan{
+			trigger: "lens bugs", blocking: []string{"lens bugs", "lens impl"}, cancel: cancel, cause: context.Canceled,
+		})
+		h.cfg.NewRunner = factory
+
+		p := New(h.cfg)
+		drain(p)
+		_, err := p.Run(ctx)
+		require.ErrorIs(t, err, context.Canceled)
+		require.NotErrorIs(t, err, errNoSources, "a canceled run is not one where every agent failed")
+
+		evs := h.archivedEvents(t)
+		require.NotEmpty(t, evs)
+		assert.Equal(t, EventRunCanceled, evs[len(evs)-1].Kind)
+		assert.Equal(t, stageFind, evs[len(evs)-1].Stage)
+		assert.Equal(t, "context canceled", evs[len(evs)-1].Text)
+	})
+
+	t.Run("a cancel before the run starts launches nothing", func(t *testing.T) {
+		h := newHarness(t)
+		ctx, cancel := context.WithCancelCause(context.Background())
+		cancel(errInterrupt)
+		var launched atomic.Int32
+		h.cfg.NewRunner = func(RunnerSpec) Runner {
+			launched.Add(1)
+			return &mocks.RunnerMock{RunFunc: func(ctx context.Context, _ executor.Request, _ executor.EventSink) (executor.Result, error) {
+				return executor.Result{}, ctx.Err()
+			}}
+		}
+
+		p := New(h.cfg)
+		drain(p)
+		_, err := p.Run(ctx)
+		require.ErrorIs(t, err, errInterrupt)
+
+		evs := h.archivedEvents(t)
+		require.Len(t, evs, 2, "the launch record, then the cancel")
+		assert.Equal(t, EventResolved, evs[0].Kind)
+		assert.Equal(t, EventRunCanceled, evs[1].Kind)
+		assert.Equal(t, stageFind, evs[1].Stage)
+		assert.Zero(t, launched.Load(), "no agent is started on a dead context")
+		assert.Nil(t, h.get(task.AgentPromptDir+"/bugs.md"), "no prompt is composed for a run that never started")
 	})
 }
 
@@ -441,6 +699,81 @@ func (h *harness) runner(byAgent map[string]executor.Result) func(RunnerSpec) Ru
 	}
 }
 
+type cancelPlan struct {
+	fixtures map[string]executor.Result
+	trigger  string
+	blocking []string
+	cancel   context.CancelCauseFunc
+	cause    error
+}
+
+func (h *harness) cancelingRunner(plan cancelPlan) (factory func(RunnerSpec) Runner, prompts func() []string) {
+	var mu sync.Mutex
+	var seen []string
+	answer := h.runner(plan.fixtures)
+	factory = func(spec RunnerSpec) Runner {
+		inner := answer(spec)
+		return &mocks.RunnerMock{RunFunc: func(ctx context.Context, req executor.Request, sink executor.EventSink) (executor.Result, error) {
+			mu.Lock()
+			seen = append(seen, req.Prompt)
+			mu.Unlock()
+			if ctx.Err() != nil {
+				return executor.Result{}, ctx.Err()
+			}
+			res, err := inner.Run(ctx, req, sink)
+			if strings.Contains(req.Prompt, plan.trigger) {
+				plan.cancel(plan.cause)
+			}
+			if slices.ContainsFunc(plan.blocking, func(m string) bool { return strings.Contains(req.Prompt, m) }) {
+				<-ctx.Done()
+				return executor.Result{}, ctx.Err()
+			}
+			if err != nil {
+				return executor.Result{}, fmt.Errorf("canceling runner: %w", err)
+			}
+			return res, nil
+		}}
+	}
+	prompts = func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(seen)
+	}
+	return factory, prompts
+}
+
+func (h *harness) archivedEvents(t *testing.T) []Event {
+	t.Helper()
+	lines := h.events.lines()
+	out := make([]Event, 0, len(lines))
+	for _, line := range lines {
+		var ev Event
+		require.NoError(t, json.Unmarshal([]byte(line), &ev))
+		out = append(out, ev)
+	}
+	return out
+}
+
+// stageTokens maps each stage entry's name to its token count, so a test asserts every stage at once.
+func stageTokens(rep finding.Report) map[string]int {
+	out := make(map[string]int, len(rep.Stats.Stages))
+	for _, st := range rep.Stats.Stages {
+		out[st.Name] = st.Tokens
+	}
+	return out
+}
+
+// assertStageTokensSum checks the invariant the per-stage counts exist for: nothing spends tokens
+// outside a stage, so the entries add up to the run total exactly.
+func assertStageTokensSum(t *testing.T, rep finding.Report) {
+	t.Helper()
+	sum := 0
+	for _, st := range rep.Stats.Stages {
+		sum += st.Tokens
+	}
+	assert.Equal(t, rep.Stats.Tokens, sum, "stage tokens must add up to the run total")
+}
+
 // drain reads the whole event stream in the background and hands it back once the channel closes,
 // so a test asserts on the sequence without racing the pipeline.
 func drain(p *Pipeline) <-chan []Event {
@@ -497,6 +830,25 @@ model: codex/gpt-5.6-sol:high
 agents:
   - {name: bugs, lenses: [bugs], color: cyan}
   - {name: impl, lenses: [impl], color: green}
+---
+review the change`
+
+const mixedColorProfile = `---
+description: an authored color, a default one and a hex one
+model: claude/opus
+agents:
+  - {name: named, lenses: [bugs], color: cyan}
+  - {name: palette, lenses: [bugs]}
+  - {name: hex, lenses: [impl], color: "#ff8800"}
+---
+review the change`
+
+const sharedLensProfile = `---
+description: two agents sharing a project lens, one also carrying an embedded one
+model: claude/opus
+agents:
+  - {name: first, lenses: [bugs, adversarial], color: cyan}
+  - {name: second, lenses: [bugs], color: green}
 ---
 review the change`
 
@@ -574,4 +926,21 @@ func (b *syncBuffer) isClosed() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.closed
+}
+
+func TestArchivedPrompt(t *testing.T) {
+	schema := finding.FinderSchema()
+	tests := []struct {
+		exec, want string
+	}{
+		{"claude", "p" + executor.NarrationContract(schema)},
+		{"agy", "p" + executor.NarrationContract(schema)},
+		{"codex", "p" + executor.CodexOutputContract(schema)},
+		{"opencode", "p" + executor.CodexOutputContract(schema)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.exec, func(t *testing.T) {
+			assert.Equal(t, tt.want, archivedPrompt(tt.exec, "p", schema), "the archive holds what the process received")
+		})
+	}
 }

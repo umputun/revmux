@@ -154,6 +154,13 @@ The delay is injected rather than constant so the retry path is testable without
 non-positive means relaunch at once — the same convention the stagger reads its timeout under.
 Synthesis retries without one; see below.
 
+**A source whose sandbox refused everything degrades without the retry.**
+`finder.runAgent` checks `Result.SandboxRefused` after the findings parse and before `EventFindings` and
+`EventAgentDone`, so the event stream and the report's count agree.
+It applies only to an empty answer: findings are evidence the agent read something.
+It is not a fault, because a relaunch meets the same sandbox.
+Synthesis and verify do not check it.
+
 **Every source degrading is the one exception.** A run with zero reporting sources has no review to report,
 so it is a tool error and exits `2`, not a clean report with an empty findings list.
 See `.claude/rules/config.md` on exit codes.
@@ -179,11 +186,26 @@ merged one is the failure mode this whole section exists to prevent.
 Find already paid for the findings and synthesis already merged them, so a dead, unparseable or empty
 verifier returns its group `unverified` — the same honest value `--no-verify` produces — and emits
 `EventAgentDegraded` naming the group. A verdict outside the enum is treated as unverified too, since the
-codex path has no `--json-schema` to enforce the vocabulary.
+codex and opencode paths have no `--json-schema` to enforce the vocabulary.
 The one thing that does fail the stage is a prompt tree that will not compose: every group would hit it
 identically, and `.claude/rules/prompts.md` requires an unresolved variable to be loud.
 `verifyGroup` therefore carries its composed prompt, so every group is composed before any is dispatched
 and that config error surfaces in one place.
+
+**The first event of every run is `EventResolved`, carrying a `Launch`** — the round, the profile and stage
+prompts with the layer that won each, the roster, and every roster lens a disk layer supplied.
+It is emitted before find so `events.jsonl` keeps the launch provenance when the manifest, where
+`.prompts[].layer` lives, stays empty. A stage's runner comes from `Profile.Stage`, not from the
+prompt's origin, since a profile can move a stage to another binary while its prompt stays embedded.
+The payload is data and carries no layout; `ui.DisplayRoots.Items` is the one formatter both renderers use.
+
+**A canceled run is not a degraded one, so `Pipeline.Run` checks the context itself after every stage.**
+Neither stage result can say a run was stopped: find succeeds when one source finished before the cancel,
+and verify absorbs one as groups left unverified, so a report built from either reads as complete.
+`Pipeline.canceled` runs after each stage returns and before its error is read, emits `EventRunCanceled`
+naming that stage with `context.Cause` as the text — the signal, for a run `package main` started — and
+fails the run, so no later stage starts on the dead context.
+Every stage snapshot written before the cancel stays in the archive, and the claim marker stays empty.
 
 Every degraded source must be loud in three places or it is effectively hidden:
 
@@ -248,17 +270,25 @@ Name the primitive for what it does: `acquire` takes a slot, `release` gives it 
 ### Token accounting
 
 The claude `result` event carries per-model `usage`, so per-agent totals cost nothing to collect.
-Record tokens per agent and summed per run, and stop there —
+Record tokens per agent, per stage and summed per run, and stop there —
 revmux reports what was spent, it does not model or optimize it.
+A stage's count comes from the stage that spent it: synthesis from `dispatch`'s sum across attempts, verify from `verifier.tokens` across every group, failed ones included.
+It is never derived by subtracting one cumulative total from another.
+find's count is its agents' sum, so the stage entries add up to the run total exactly.
 
 ### Event channel
 
 The pipeline is headless and knows nothing about terminals.
 `Events()` returns one buffered channel with **exactly one reader**: the active renderer,
 either `app/revmux/progress.go` or `app/ui`, never both.
+When the terminal shows a progress bar, that reader is the bar's tee in `app/revmux/termbar.go`, which
+forwards every event to the renderer in order. It is one goroutine in front of the renderer, not a
+second subscriber, and with no bar the renderer reads `Events()` directly.
 
 - A blocked renderer must never stall the pipeline. Buffer, and drop or coalesce rather than block.
 - Every new `EventKind` needs a case in **both** renderers, or it is invisible in one of them.
+  The web page is a third place that needs one: it reads `events.jsonl` rather than this channel, in
+  `app/web/run.go`.
 - Events carry the agent name so the TUI can route them without inferring anything.
 - Executor activity reaches the channel through a small unexported adapter satisfying `executor.EventSink`.
   Do not make `Pipeline` itself satisfy that interface — it forces an exported method whose only
