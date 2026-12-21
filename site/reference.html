@@ -193,7 +193,8 @@
         <h2 id="subcommands">Subcommands <a class="anchor" href="#subcommands">#</a></h2>
         <p>
           All print JSON on stdout and exit before any review starts, except <code>revmux web</code>, which prints
-          its address and keeps serving. None of them ever exits <code>1</code>.
+          its address and keeps serving, and <code>revmux attach</code>, which draws in the terminal and prints
+          nothing. None of them ever exits <code>1</code>.
         </p>
         <div class="scroll-x">
           <table class="tbl">
@@ -244,6 +245,14 @@
                   <code>127.0.0.1</code>. Prints <code>{"url": "..."}</code>, then serves until
                   no page has asked for an update for <code>--web-idle</code> after the review ended, or for ten
                   minutes before it starts. Exits <code>0</code> then and when interrupted. Reads only
+                </td>
+              </tr>
+              <tr>
+                <td>revmux attach</td>
+                <td class="prose">
+                  shows the round named by <code>--task</code> and <code>--run</code> in the terminal UI, running or
+                  finished. <kbd>q</kbd> closes it and leaves the review running. Needs a terminal,
+                  prints nothing, exits <code>0</code> when closed or interrupted. Reads only
                 </td>
               </tr>
             </tbody>
@@ -516,8 +525,8 @@ claude/opus:hgih         <span class="c-crimson">refused: not an effort</span></
                   omitted <code>--run</code>, a round with no
                   <code>input/</code> or an empty <code>scope.md</code>, a round that already ran or is being
                   written by another run, an unwritable artifact, every source degraded, or a
-                  <code>SIGINT</code> or <code>SIGTERM</code> delivered to a review. <code>revmux web</code> exits
-                  <code>0</code> on either signal
+                  <code>SIGINT</code> or <code>SIGTERM</code> delivered to a review. <code>revmux web</code> and
+                  <code>revmux attach</code> exit <code>0</code> on either signal
                 </td>
               </tr>
             </tbody>
@@ -583,7 +592,7 @@ claude/opus:hgih         <span class="c-crimson">refused: not an effort</span></
               <tr><td><kbd>home</kbd> <kbd>end</kbd> <kbd>g</kbd> <kbd>G</kbd></td><td class="prose">top, bottom</td></tr>
               <tr><td><kbd>/</kbd></td><td class="prose">filter findings</td></tr>
               <tr><td><kbd>esc</kbd></td><td class="prose">leave the input viewer or a filter; never quits</td></tr>
-              <tr><td><kbd>q</kbd></td><td class="prose">quit, once the report is in</td></tr>
+              <tr><td><kbd>q</kbd></td><td class="prose">quit, once the report is in; under <code>revmux attach</code>, before that too</td></tr>
               <tr><td><kbd>ctrl+c</kbd></td><td class="prose">quit, at any point</td></tr>
             </tbody>
           </table>

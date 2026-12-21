@@ -171,7 +171,7 @@ drifts is the one nobody re-reads.
 
 **`task.CheckContained` is the single definition of the containment check, for exactly the same reason.**
 `options.taskDir` applies it to the task directory a review reads, and the input snapshotter applies it to
-each file `revmux web` shows, with the round as the root.
+each file `revmux web` and `revmux attach` show, with the round as the root.
 Those are the two places a path *string* is all there is.
 Two `EvalSymlinks`-plus-prefix implementations of one security-relevant rule are the same drift risk the
 name rule is consolidated against; do not inline a second one.
@@ -407,6 +407,7 @@ a tasks root or task directory that will not read, an unwritable `./.revmux/` un
 of them can exit `1`: there is no report, so there is no threshold to be above.
 `revmux web` exits `0` on `SIGINT` and `SIGTERM` as well as on its idle limit: each is how a viewer normally
 ends, and nothing is lost when it does.
+`revmux attach` exits `0` on them for the same reason.
 
 Two of those deserve spelling out, because the obvious implementation gets both wrong.
 
@@ -737,6 +738,15 @@ may have changed since the review.
 
 `.claude/rules/web.md` has the page and the server.
 
-**Those six subcommands are the only carve-outs in "stdout belongs to the report", along with `--init` and
-`--version`.** None of them runs a pipeline, so there is no report to collide with and no TUI to gate.
-All but `web` print and exit; `web` prints its address and then serves.
+### `revmux attach`
+
+`revmux attach --task <id> --run <name>` opens the terminal UI over a round another process runs, or one that
+ended, and prints nothing.
+It requires `--run`, declares no flag of its own, and ignores `--auto-exit`, which is about a review's own TUI.
+Without a tty, and under `--no-tui`, it exits `2`: the plain renderer is a review's log, and the round has it.
+It resolves the round and its inputs through `options.roundInputs`, the same call `revmux web` makes.
+`.claude/rules/tui.md` has what an attached model does differently.
+
+**Those seven subcommands are the only carve-outs in "stdout belongs to the report", along with `--init` and
+`--version`.** None of them runs a pipeline, so there is no report to collide with.
+All but `web` and `attach` print and exit; `web` prints its address and then serves, and `attach` prints nothing.

@@ -34,13 +34,36 @@ opens the findings browser. Quitting is the reader's decision, or `package main`
 there is nothing to browse. The wait for the program to return is what keeps the report off stdout until the
 terminal is free — writing it while the TUI still owns the screen interleaves it with the final frame.
 
-**Only `ctrl+c` ends a review that is still running.**
+**Only `ctrl+c` closes the view of a review that is still running.**
 `q` quits once the report is in and is inert until then; `esc` never quits at all — it abandons a filter and
 it leaves the input viewer, and that is the whole of it.
 A reader who hits esc to back out of something, or q expecting a pager, would otherwise lose the view of a
 live run, which is the one thing this binary exists to keep.
 The `ctrl+c` check sits at the top of `key`, ahead of the filter editor that treats every other key as text,
 so a half-typed query is never a trap.
+An attached model is the exception, since the same command opens it again: see below.
+
+### Attached to another process's round
+
+`revmux attach` opens this same model with `ModelConfig.Attached` set, over a round's files instead of a
+pipeline.
+`follower` in `app/revmux/attachcmd.go` reads them once a second through `archive.Reader`, which has the two
+rules in `.claude/rules/web.md` about reading a round another process writes.
+There is no event channel: the follower sends messages in order, so completion cannot overtake an event.
+
+- Events arrive as one `EventsMsg` per poll, because every message repaints the frame and a repaint lays out the
+  whole log.
+- The roster, the colors and the profile name come from the `resolved` event. A round recorded before that event
+  existed counts every agent first seen in the find stage as rostered, or the header would show the last finder's
+  count alone.
+- `q` closes the view before the report is in too, and the header says `q to detach` until then.
+- A round that ended without a report gets `EndedMsg`: the header says why, and rows that never finished read
+  `stopped`.
+- The inputs are replaced when the round changes state, since a review adds an inherited profile as it starts.
+  `keepInputPlace` finds the open document again by name and keeps its first visible line, which new agent rows
+  would move as well. The render cache is keyed by tab, so it is reset with the documents.
+- The follower replaces control characters in the text the view prints, and `mdRenderer.clean` drops numeric
+  references to them, since glamour decodes `&#27;` into an escape.
 
 ### Output streams
 
@@ -172,7 +195,7 @@ cover both.
   `i` or `esc` restores the review tab and scroll position.
   Review and input navigation are independent.
   Completion does not interrupt an open input; it makes findings the review tab restored on return.
-  The snapshot never refreshes and is limited to 1 MiB per file, 8 MiB total, 128 context files and
+  The snapshot never refreshes in a review and is limited to 1 MiB per file, 8 MiB total, 128 context files and
   1024 traversed filesystem entries.
   Binary, unsafe, unreadable and truncated files remain visible as non-fatal notices.
   Directory symlinks are listed but never traversed.
@@ -205,9 +228,10 @@ cover both.
   profile is what chose that roster and appears nowhere else in the frame.
   The total outlives the stage: a reader who has lost the stage still learns whether anything was found,
   while a stage name with no count says only that something is happening.
-  **While the run is live and the width allows, the header ends in `ctrl+c to quit`.** That is the only key
-  that ends a running review, and q and esc are inert until the report is in — so a reader who reaches for
-  either sees a frame that does not change, and the header is the one thing on screen that can tell him why.
+  **While the run is live and the width allows, the header ends in `ctrl+c to quit`.** In a review's
+  own TUI that is the only key that closes the view while it runs, and q and esc are inert until the report is
+  in — so a reader who reaches for either sees a frame that does not change, and the header is the one thing on
+  screen that can tell him why. An attached view says `q to detach` there.
   It outlives the breakdown rather than being spent first, because the two degrade differently: the total
   that replaces the breakdown keeps the worst severity in its color and the report restates the split at the
   end, while the hint has no shorter form and nothing else on screen carries it. On the shipped

@@ -1,8 +1,12 @@
 package ui
 
 import (
+	"html"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"charm.land/glamour/v2"
 	"charm.land/glamour/v2/ansi"
@@ -56,6 +60,7 @@ type mdRenderer struct {
 	cache     map[mdCacheKey]mdCacheEntry
 	cached    int    // bytes of rendered output the cache is holding
 	frame     uint64 // the layout pass in progress, stamped onto every entry it touches
+	clean     bool   // drop references to control characters
 }
 
 // newMDRenderer takes the two terminal facts the renderer needs, both read from the lipgloss renderer
@@ -159,6 +164,9 @@ const mdMaxDoc = 64 << 10
 // resets its column on a newline. A source over mdMaxDoc, a construction failure or a render failure all
 // fall back to the inline renderer, so an oversized input stays readable rather than blank or truncated.
 func (r *mdRenderer) render(src string, width int) []string {
+	if r.clean {
+		src = numericRef.ReplaceAllStringFunc(src, r.dropControlRef)
+	}
 	if len(src) <= mdMaxDoc {
 		if tr := r.build(width); tr != nil {
 			lines := strings.Split(src, "\n")
@@ -171,6 +179,19 @@ func (r *mdRenderer) render(src string, width int) []string {
 		}
 	}
 	return r.inline(src, width)
+}
+
+// numericRef matches a numeric character reference, with the semicolon optional as in html.UnescapeString.
+var numericRef = regexp.MustCompile(`&#(?:\d+|[xX][0-9a-fA-F]+);?`)
+
+// dropControlRef replaces a reference to a control character. glamour decodes references, so &#27; would
+// reach the terminal as an escape from a source that holds no control character.
+func (*mdRenderer) dropControlRef(ref string) string {
+	c, _ := utf8.DecodeRuneInString(html.UnescapeString(ref))
+	if unicode.IsControl(c) && c != '\n' && c != '\t' {
+		return string(unicode.ReplacementChar)
+	}
+	return ref
 }
 
 // mdEscaper turns the three characters that make a span parse as raw HTML into the entities that

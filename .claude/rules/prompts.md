@@ -246,7 +246,8 @@ the round carries a non-empty one — otherwise it names the round's own copy of
 Prompt composition therefore only stats those files and never opens one, so there is no way for a large
 scope to bloat a prompt.
 For display only, the TUI opens a bounded snapshot of them at startup, with size and encoding guards, and
-`revmux web` takes its own each time its round changes state, leaving out links that resolve outside the round.
+`revmux web` and `revmux attach` take their own each time the round changes state, leaving out links that
+resolve outside the round.
 A headless review opens none.
 
 ### Prior rounds are injected, not a variable

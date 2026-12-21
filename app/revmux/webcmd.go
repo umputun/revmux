@@ -4,11 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"path/filepath"
 
 	"github.com/umputun/revmux/app/archive"
 	"github.com/umputun/revmux/app/task"
-	"github.com/umputun/revmux/app/ui"
 	"github.com/umputun/revmux/app/web"
 )
 
@@ -35,7 +33,7 @@ func (o runOpts) serveWeb(ctx context.Context) error {
 	if o.opts.WebIdle <= 0 {
 		return fmt.Errorf("--web-idle must be more than zero, got %s", o.opts.WebIdle)
 	}
-	rc, err := o.opts.viewContext()
+	inputs, err := o.opts.roundInputs()
 	if err != nil {
 		return err
 	}
@@ -47,15 +45,7 @@ func (o runOpts) serveWeb(ctx context.Context) error {
 
 	srv, err := web.New(web.Config{
 		Round: round, Task: o.opts.Task, Run: o.opts.Run, Roots: o.displayRoots(), Idle: o.opts.WebIdle,
-		Inputs: func() ([]ui.InputDocument, error) {
-			now, ctxErr := o.opts.viewContext()
-			if ctxErr != nil {
-				return nil, ctxErr
-			}
-			snap := newInputSnapshotter()
-			snap.within = filepath.Dir(rc.InputDir)
-			return snap.load(now), nil
-		},
+		Inputs: inputs,
 	})
 	if err != nil {
 		return fmt.Errorf("prepare web page: %w", err)

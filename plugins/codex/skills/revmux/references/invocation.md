@@ -4,7 +4,7 @@
 background, relaying milestones, overlay mode (backends, overrides, auto-exit, recovering a report), exit
 codes, choosing a profile (with the word mapping), lenses, stages, filtering, where paths resolve,
 `.revmux/` as executable trust, a branch that edits its own review rules, config precedence, `revmux
-config`, `new`, `init`, `stats`, `cleanup`, `web`, environment, the flag list.
+config`, `new`, `init`, `stats`, `cleanup`, `web`, `attach`, environment, the flag list.
 
 ## The shape of a call
 
@@ -19,7 +19,8 @@ nothing. See `task-dir.md`.
 
 Four more subcommands take no round at all — `revmux config`, `revmux stats`, `revmux init` and
 `revmux cleanup`. Each prints JSON on stdout, runs no pipeline and exits before one exists. `revmux web`
-takes a round that exists, prints its address and keeps serving. All are covered below.
+takes a round that exists, prints its address and keeps serving. `revmux attach` takes one too, draws in the
+user's terminal and prints nothing. All are covered below.
 
 ## Preflight arguments
 
@@ -279,7 +280,7 @@ unwritable run artifact, and the case where every source degraded. It also cover
 The subcommands use `2` for their own tool errors and can never exit `1`, since none of them produces a
 report: a `revmux stats --task` naming no task under the tasks root, a tasks root or task directory that
 will not read, and an unwritable `./.revmux/` under `revmux init`. `revmux web` exits `0` when it is
-interrupted too, since that is how a viewer normally ends.
+interrupted too, since that is how a viewer normally ends, and `revmux attach` exits `0` however it is closed.
 
 ## Choosing a profile
 
@@ -742,6 +743,23 @@ page follows a running review by itself, and a finished round opens the same way
   not start: an unknown task or round, or a `--web-idle` of zero or less.
 
 The page only reads. It cannot stop or change a review.
+
+## `revmux attach` — one round in the terminal UI
+
+```bash
+revmux attach --task pr-123 --run 01-initial --tasks-dir /repo/.revmux/tasks
+```
+
+Opens the TUI on a round that a headless review is running, or on one that is over: the agents, the log, the
+round's inputs, and the findings once the report is in.
+
+- **It is a command for the user to run in his own terminal.** It needs a tty, which an agent's shell does not
+  have, and exits `2` without one and under `--no-tui`. Give him the whole command, with the tasks root as an
+  absolute path and the same `--config-dir` when the session passes one.
+- **Closing it never touches the review.** `q` closes it before the report is in too, and the same command opens
+  it again. It also brings back a review whose own TUI the user closed.
+- Opened before the review starts, it waits. `revmux new` has to have created the round.
+- It prints nothing on stdout, so it is no way to read a result: that is `findings.json` in the round.
 
 ## Environment
 

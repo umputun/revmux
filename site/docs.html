@@ -112,6 +112,7 @@
         <a href="#stats">revmux stats</a>
         <a href="#cleanup">revmux cleanup</a>
         <a href="#web">revmux web</a>
+        <a href="#attach">revmux attach</a>
         <b>around it</b>
         <a href="#skills">agent skills</a>
         <a href="#development">development</a>
@@ -1015,7 +1016,8 @@ receives, including what counts as critical, major and minor here.</pre>
         <p>
           The subcommands use the same <code>2</code> for their own tool errors and never exit <code>1</code>:
           there is no report and so no threshold to be above. <code>revmux web</code> exits <code>0</code> when its
-          time is up and when it is interrupted, since both are how it normally ends. A run that exits <code>2</code> usually leaves no
+          time is up and when it is interrupted, since both are how it normally ends, and <code>revmux attach</code>
+          exits <code>0</code> however you close it. A run that exits <code>2</code> usually leaves no
           report, the exception being a failure writing the report to stdout, which happens after the round is
           archived.
         </p>
@@ -1155,13 +1157,13 @@ receives, including what counts as critical, major and minor here.</pre>
               <tr><td><kbd>home</kbd> <kbd>end</kbd> <kbd>g</kbd> <kbd>G</kbd></td><td class="prose">top, bottom</td></tr>
               <tr><td><kbd>/</kbd></td><td class="prose">filter findings; <kbd>enter</kbd> accepts, <kbd>esc</kbd> clears</td></tr>
               <tr><td><kbd>esc</kbd></td><td class="prose">return from the input viewer, or abandon a filter; never quits</td></tr>
-              <tr><td><kbd>q</kbd></td><td class="prose">quit, once the report is in</td></tr>
+              <tr><td><kbd>q</kbd></td><td class="prose">quit, once the report is in; under <a href="#attach"><code>revmux attach</code></a>, before that too</td></tr>
               <tr><td><kbd>ctrl+c</kbd></td><td class="prose">quit, at any point</td></tr>
             </tbody>
           </table>
         </div>
         <p>
-          Only <kbd>ctrl+c</kbd> ends a review that is still running. <kbd>q</kbd> waits for the report, so a
+          Only <kbd>ctrl+c</kbd> closes the view of a review that is still running. <kbd>q</kbd> waits for the report, so a
           reader who reaches for it as a pager key does not lose the view of a live run. Quitting stops watching
           the run, it does not stop the run: the report is still written to stdout when the pipeline finishes.
         </p>
@@ -1443,6 +1445,26 @@ receives, including what counts as critical, major and minor here.</pre>
             instead of that file's text.
           </p>
         </div>
+
+        <h2 id="attach">revmux attach <a class="anchor" href="#attach">#</a></h2>
+        <p>
+          <code>revmux attach --task &lt;id&gt; --run &lt;name&gt;</code> opens the
+          <a href="#tui">terminal UI</a> on a round that another process is reviewing, or on one that is over. Use it
+          to look in on a review started with <code>--no-tui</code>, and to browse the findings, the log and the
+          inputs of an old round.
+        </p>
+        <pre class="code"><span class="c-amber">$</span> revmux attach --task pr-123 --run 01-initial</pre>
+        <p>
+          <strong>Closing it leaves the review running.</strong> <kbd>q</kbd> closes it before the report is in too,
+          and the same command opens it again with everything that happened in between. It also brings back a
+          review whose own terminal UI you closed.
+        </p>
+        <p>
+          Opened before the review starts, it waits for it. When a round ended without a report, the header says so
+          and the log stays readable. It needs a terminal, so it exits <code>2</code> without one and under
+          <code>--no-tui</code>. It prints nothing on stdout, ignores <code>--auto-exit</code>, and only reads: an
+          input that is a link to a file outside the round gets a notice instead of that file's text.
+        </p>
 
         <h2 id="skills">Agent skills <a class="anchor" href="#skills">#</a></h2>
         <p>

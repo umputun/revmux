@@ -84,6 +84,7 @@ type options struct {
 	Stats   statsCmd   `command:"stats" description:"print what past rounds produced, per agent and per lens, as JSON"`
 	Cleanup cleanupCmd `command:"cleanup" description:"remove the task named by --task, with every round it holds"`
 	Web     webCmd     `command:"web" description:"serve one round as a local web page"`
+	Attach  attachCmd  `command:"attach" description:"show one round in the terminal UI, running or finished"`
 
 	layers      configLayers
 	knobOrigins map[string]string
@@ -93,6 +94,7 @@ type options struct {
 	showStats   bool
 	showCleanup bool
 	showWeb     bool
+	showAttach  bool
 }
 
 // configLayers are the two on-disk roots searched ahead of the embedded defaults, resolved once during
@@ -128,7 +130,7 @@ func parseArgs(args []string) (options, error) {
 	p := flags.NewParser(&o, flags.HelpFlag|flags.PassDoubleDash)
 	p.SubcommandsOptional = true // a plain `revmux --task pr-123` carries no command word
 	// the back-pointers are only how each Execute records the selection during this parse
-	o.Config.opts, o.New.opts, o.InitCmd.opts, o.Stats.opts, o.Cleanup.opts, o.Web.opts = &o, &o, &o, &o, &o, &o
+	o.Config.opts, o.New.opts, o.InitCmd.opts, o.Stats.opts, o.Cleanup.opts, o.Web.opts, o.Attach.opts = &o, &o, &o, &o, &o, &o, &o
 	rest, err := p.ParseArgs(args)
 	if err != nil {
 		return o, fmt.Errorf("parse arguments: %w", err)

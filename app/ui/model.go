@@ -42,6 +42,7 @@ const (
 	stateLimited  = "limited"
 	stateDone     = "done"
 	stateDegraded = "degraded"
+	stateStopped  = "stopped"
 )
 
 // ModelConfig is what package main hands the model. Roster is the same resolved slice the plain renderer
@@ -59,6 +60,10 @@ type ModelConfig struct {
 	// header, and any key cancels it. Zero waits for the reader instead, which is the default: a run
 	// left unattended should still be readable when someone comes back to it.
 	AutoExit time.Duration
+
+	// Attached says the model watches a round another process runs. It has no roster until the launch
+	// record brings one, and it can be opened again, so q closes it while the review runs.
+	Attached bool
 
 	// Output is the surface the frame is written to, and it is what the palette is profiled against.
 	// It has to be the tty rather than stdout: see newStyles. Nil is allowed and falls back to
@@ -93,6 +98,7 @@ type Model struct {
 	found    tally
 	done     bool          // the run is over and the report is in
 	exitIn   time.Duration // what is left of the auto-exit countdown, zero when nothing is counting
+	ended    string        // why the round ended without a report, empty while it has not
 }
 
 type viewMode int
@@ -149,6 +155,7 @@ func New(cfg ModelConfig) Model {
 	m := Model{cfg: cfg, style: style, combined: &combinedState{},
 		md:   newMDRenderer(style.profile, style.dark),
 		view: viewState{cols: defaultCols, rows: defaultRows, inputs: navState{scroll: -1}}}
+	m.md.clean = cfg.Attached
 	m.agents = make([]*agentState, 0, len(cfg.Roster))
 	for _, spec := range cfg.Roster {
 		m.agents = append(m.agents, &agentState{spec: spec, state: stateWaiting})
@@ -189,6 +196,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.apply(msg)
 		return m, m.next()
 	case eventsDone:
+		return m, nil
+	case EventsMsg:
+		m.keepInputPlace(func() {
+			for _, ev := range msg {
+				m.apply(ev)
+			}
+		})
+		return m, nil
+	case NoticeMsg:
+		m.combined.push(combinedEntry{at: m.now, text: string(msg)})
+		return m, nil
+	case InputsMsg:
+		m.keepInputPlace(func() {
+			m.cfg.Inputs = msg
+			m.md.reset() // keyed by tab
+		})
+		return m, nil
+	case EndedMsg:
+		m.end(string(msg))
 		return m, nil
 	case CompletedMsg:
 		m.complete(msg.Report)
@@ -257,6 +283,9 @@ func (m *Model) apply(ev pipeline.Event) {
 		return
 	}
 	if ev.Kind == pipeline.EventResolved && ev.Launch != nil {
+		if m.cfg.Attached {
+			m.adopt(*ev.Launch)
+		}
 		for _, rows := range m.cfg.Roots.Items(*ev.Launch) {
 			m.combined.push(combinedEntry{at: ev.At, launch: rows})
 		}
@@ -306,6 +335,9 @@ func (m *Model) agent(name string) *agentState {
 	// both renderers call
 	a := &agentState{spec: prompt.DerivedSpec(name), state: stateRunning}
 	m.agents = append(m.agents, a)
+	if m.cfg.Attached && m.stage == findStage {
+		m.cfg.Roster = append(m.cfg.Roster, a.spec)
+	}
 	return a
 }
 

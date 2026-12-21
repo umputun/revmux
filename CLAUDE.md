@@ -84,6 +84,7 @@ produces a binary named `revmux`, since Go names it after the last path element.
 - `app/revmux/statscmd.go` — the `revmux stats` subcommand, which prints the corpus `app/archive` aggregates
 - `app/revmux/cleanupcmd.go` — the `revmux cleanup` subcommand, the one thing in revmux that removes anything
 - `app/revmux/webcmd.go` — the `revmux web` subcommand, which prints the address of one round's page and serves it
+- `app/revmux/attachcmd.go` — the `revmux attach` subcommand, which feeds one round's files to the terminal UI
 - `app/revmux/treewriter.go` — the one materializer `revmux init` and `--dump-defaults` both write prompt files
   through, contained by an `os.Root` on its destination
 - `app/revmux/artifacts.go` — the artifacts `package main` owns: `manifest.json`, `report.md`, `findings.json`
@@ -137,7 +138,7 @@ Agents run diff commands themselves; revmux only substitutes a path.
 `./.revmux/profile.md` is the one piece of **caller review context** it opens, and only to copy its bytes
 into the round so the archive holds them; it parses nothing and reads nothing out of them.
 That is a rule about review context, not about file access — revmux also reads its config files, its whole
-prompt tree, its own prior `findings.json`, and, under the TUI and in `revmux web`, the bounded input
+prompt tree, its own prior `findings.json`, and, under the TUI, in `revmux attach` and in `revmux web`, the bounded input
 snapshot below.
 If a change would make revmux read a repo, the change belongs in the caller.
 See `.claude/rules/pipeline.md`.
@@ -318,7 +319,7 @@ there is nobody to return an error to.
 `{{SCOPE}}` is the absolute path of `scope.md`, not the text inside it; the agent reads the file itself.
 Prompt composition stats the caller's context files and never opens one, so no prompt can be bloated by a
 large scope and the never-embed rule needs no per-variable judgment call. For display only, the TUI opens a
-bounded snapshot of them at startup, and `revmux web` takes its own each time its round changes state.
+bounded snapshot of them at startup, and `revmux web` and `revmux attach` take their own each time the round changes state.
 A headless review opens none.
 It does read its own prior `findings.json` files to build the history inventory — that is revmux reading
 what revmux wrote, and the inventory carries counts, never findings text.
@@ -393,11 +394,12 @@ The TUI renders to the tty, progress lines go to stderr, and only the report is 
 That is what makes `revmux > findings.json` work with the TUI running at the same time.
 Never print a status message, warning or banner to stdout.
 Gate the TUI on the tty being openable — never on stdout being a TTY, which is false whenever the report is redirected.
-The only exceptions are the six subcommands — `revmux config`, `revmux new`, `revmux init`,
-`revmux stats`, `revmux cleanup` and `revmux web` — plus `--init`, which is the flag spelling of one of them,
+The only exceptions are the seven subcommands — `revmux config`, `revmux new`, `revmux init`,
+`revmux stats`, `revmux cleanup`, `revmux web` and `revmux attach` — plus `--init`, which is the flag spelling of one of them,
 and `--version`.
 None of them runs a pipeline, so there is no report for any of them to collide with.
-All but `web` print and exit; `web` prints its address and then serves.
+All but `web` and `attach` print and exit; `web` prints its address and then serves, and `attach` draws on the
+tty and prints nothing.
 Each writes it from `runOpts` through the injected writer rather than from its own `Execute`, which go-flags
 calls during parsing while stdout is still the real `os.Stdout` and nothing can capture it.
 
@@ -505,6 +507,7 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   `verify` and `report` itself, and `stageFlow.Name` puts them in the JSON beside the ones `app/pipeline`
   fills `finding.Report.Stats.Stages[].Name` with. A rename on one side compiles and passes, and leaves one
   archive's two arrays calling the same stage different things.
+  `app/ui/attach.go` spells `find` too, to tell the finders of a round that recorded no roster.
   `manifest.json`'s `finished_at` is a third instance of it: `app/archive/size.go` decodes the marker
   through its own partial struct to date a task, rather than importing `package main`'s manifest type,
   so renaming that field in `app/revmux/artifacts.go` compiles and passes and leaves every task reporting no

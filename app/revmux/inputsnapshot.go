@@ -48,6 +48,25 @@ type contextWalk struct {
 	limited bool
 }
 
+// roundInputs checks that the round named by --task and --run can be viewed, and returns a reader of its
+// inputs. The files may change until the review starts, so every call reads them again. One that is a link
+// out of the round is named and not shown.
+func (o options) roundInputs() (func() ([]ui.InputDocument, error), error) {
+	rc, err := o.viewContext()
+	if err != nil {
+		return nil, err
+	}
+	return func() ([]ui.InputDocument, error) {
+		now, err := o.viewContext()
+		if err != nil {
+			return nil, err
+		}
+		snap := newInputSnapshotter()
+		snap.within = filepath.Dir(rc.InputDir)
+		return snap.load(now), nil
+	}, nil
+}
+
 func newInputSnapshotter() *inputSnapshotter {
 	return &inputSnapshotter{limits: inputLimits{
 		fileBytes: inputFileLimit, totalBytes: inputTotalLimit,
