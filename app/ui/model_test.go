@@ -587,8 +587,9 @@ func TestModel_controlCharacters(t *testing.T) {
 			m := feed(t, New(ModelConfig{Roster: roster()}), sized, event(kind, "codex", dirty))
 			assert.False(t, leaks(m.View()), "%q", m.View())
 			assert.Contains(t, xansi.Strip(m.View()), "x\uFFFD[2J\uFFFD]0;title\uFFFDy", "the text around the codes stays")
-			m = feed(t, m, press("2"))
-			assert.False(t, leaks(m.View()), "%q", m.View())
+			pane := strings.Join(feed(t, m, press("3")).detailPane(), "\n")
+			assert.False(t, leaks(pane), "%q", pane)
+			assert.Contains(t, xansi.Strip(pane), "x\uFFFD[2J\uFFFD]0;title\uFFFDy", "the agent's own pane keeps the text too")
 		})
 	}
 

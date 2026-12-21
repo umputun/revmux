@@ -104,8 +104,11 @@ func (DisplayRoots) pad(s string, w int) string {
 // printed and never runs in the terminal.
 func VisibleText(text string) string { return replaceControls(text, "") }
 
-// VisibleDocument is VisibleText for text of several lines: it keeps the line breaks and the tabs.
-func VisibleDocument(text string) string { return replaceControls(text, "\n\t") }
+// VisibleDocument is VisibleText for text of several lines: it keeps the tabs and the line breaks, a
+// Windows one as a plain one.
+func VisibleDocument(text string) string {
+	return replaceControls(strings.ReplaceAll(text, "\r\n", "\n"), "\n\t")
+}
 
 func replaceControls(text, keep string) string {
 	return strings.Map(func(r rune) rune {
