@@ -202,8 +202,10 @@ specifically wanted.
 ### Step 4: Run it — headless, overlay or web view
 
 **First, check that claude agents can run the scope.** Run `revmux config` with this run's flags and read
-`.knobs[] | select(.name == "claude-tools") | .value`. Claude runs as a finder when any
-`.roster[].executor` of the picked profile is `claude`, or under `--lenses` when its `.runner.executor` is.
+`.knobs[] | select(.name == "claude-tools") | .value`. **When the command succeeds but lists no such knob, this
+revmux is older than the knob and always gives claude `Bash`: go on.** Only when the user asked for a shorter
+list, stop and tell him to upgrade revmux. Claude runs as a finder when any `.roster[].executor` of the picked
+profile is `claude`; under `--lenses` that roster does not run, so read the profile's `.runner.executor` instead.
 Claude runs as the verifier when verify is on and the profile's `verify` stage executor is `claude`.
 Synthesis does not count: its prompt forbids opening files or running commands. **When the list has no
 `Bash`, claude runs as a finder or verifier, and `scope.md` gives a command to run, launch nothing.** Tell the

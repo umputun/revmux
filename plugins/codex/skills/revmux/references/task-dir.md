@@ -1,5 +1,9 @@
 # The review context — what to write
 
+**Contents:** where the files go, variables expand to paths, `task.md`, `scope.md` (example, pinning a range,
+plain commands, a claude agent without Bash), `goal.md`, `profile.md`, `context/`, task and run names, rounds,
+removing a task.
+
 All review context reaches revmux as files the caller wrote. revmux does no scope detection.
 
 ## Where the files go
@@ -75,13 +79,6 @@ What is being reviewed, and how to get at it. Not intent — that is `goal.md`.
 5. **Explicit exclusions** — vendored code, generated files, and any approach the user has already
    ruled out, so a review does not keep re-proposing what he decided against
 
-### A claude agent without Bash
-
-When `claude-tools` has no `Bash`, a claude finder or claude verifier cannot run one command in
-`scope.md`. It does not fail: it reviews the working tree and guesses the delta. SKILL.md Step 4 checks
-this before every launch and stops the run. Write the scope as usual: do not swap its commands for a
-patch file to get around the stop.
-
 ````markdown
 # Scope
 
@@ -143,6 +140,13 @@ When an agent reports a denied command and falls back to reading files directly,
 the review completes, but blind to the diff.
 
 Put any pipe at the end (`git log ... | cat`) where it does not disturb the prefix.
+
+### A claude agent without Bash
+
+When `claude-tools` has no `Bash`, a claude finder or claude verifier cannot run one command in
+`scope.md`. It does not fail: it reviews the working tree and guesses the delta. SKILL.md Step 4 checks
+this before every launch and stops the run. Write the scope as usual: do not swap its commands for a
+patch file to get around the stop.
 
 ## goal.md — optional, high value
 

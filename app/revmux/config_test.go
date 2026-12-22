@@ -641,6 +641,7 @@ func TestParseArgs_claudeToolsReachExecutor(t *testing.T) {
 		name    string
 		args    []string
 		project string // body of ./.revmux/config, empty for none
+		user    string // body of the --config-dir config, empty for none
 		want    []string
 		shown   string
 		err     string
@@ -654,6 +655,8 @@ func TestParseArgs_claudeToolsReachExecutor(t *testing.T) {
 		{name: "blank config line", project: "claude-tools =\n", err: "set but empty"},
 		{name: "bad config value names its file", project: "claude-tools = Read,Edit\n",
 			err: filepath.Join(projectDirName, configFileName) + `: --claude-tools: unknown tool "Edit"`},
+		{name: "bad user config value names its file", user: "claude-tools = Read,Edit\n",
+			err: filepath.Join("cfg", configFileName) + `: --claude-tools: unknown tool "Edit"`},
 		{name: "bad flag value names no file", args: []string{"--claude-tools", "Read,Edit"}, project: "claude-tools = Read\n",
 			err: `--claude-tools: unknown tool "Edit"`, noFile: true},
 		{name: "bad value in an overridden layer is never read", args: []string{"--claude-tools", "Read"},
@@ -664,6 +667,9 @@ func TestParseArgs_claudeToolsReachExecutor(t *testing.T) {
 			home := isolate(t)
 			if tc.project != "" {
 				writeConfig(t, projectDirName, tc.project)
+			}
+			if tc.user != "" {
+				writeConfig(t, filepath.Join(home, "cfg"), tc.user)
 			}
 			o, err := parseArgs(append([]string{"--task", "pr-1", "--config-dir", filepath.Join(home, "cfg")}, tc.args...))
 			if tc.err != "" {

@@ -78,7 +78,10 @@ claude --print --output-format stream-json --verbose
   directly: `dontAsk` with no allowlist denies, `auto` allows.
 - **The three context-trimming flags exist to cut what a reviewer carries before it reads anything**,
   and they reach only this child — a developer's own interactive claude session is untouched.
-  `--tools` filters the built-in tool set down to the six a reviewer uses.
+  `--tools` filters the built-in tool set down to the `claude-tools` list, by default the six a reviewer uses.
+  A tool left out of it is absent rather than denied, so it leaves no `permission_denials` entry.
+  Without `Bash` the agent cannot run the scope's `git diff`, guesses the delta and still returns a
+  full-looking report, which is why SKILL.md Step 4 refuses such a launch.
   `--strict-mcp-config` with **no** `--mcp-config` drops every MCP server the user configured, along
   with the connect time each agent spent on them; no shipped prompt names an MCP tool.
   `--setting-sources ""` skips the user, local and project `settings.json` layers; the project one,
