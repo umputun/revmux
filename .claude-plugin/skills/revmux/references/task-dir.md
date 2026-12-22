@@ -75,6 +75,13 @@ What is being reviewed, and how to get at it. Not intent — that is `goal.md`.
 5. **Explicit exclusions** — vendored code, generated files, and any approach the user has already
    ruled out, so a review does not keep re-proposing what he decided against
 
+### A claude agent without Bash
+
+When `claude-tools` has no `Bash`, a claude finder or claude verifier cannot run one command in
+`scope.md`. It does not fail: it reviews the working tree and guesses the delta. SKILL.md Step 4 checks
+this before every launch and stops the run. Write the scope as usual: do not swap its commands for a
+patch file to get around the stop.
+
 ````markdown
 # Scope
 

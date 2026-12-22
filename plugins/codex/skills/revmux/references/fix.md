@@ -56,7 +56,8 @@ fixes, over two `rev-parse` hashes when they are committed and over the working 
 output than the first round did — and the brief's step 2 is skipped outright, since the id is not in
 question on a round of a task that already has rounds. On the session's own tree, run the rules
 check again after resolving the new scope and before the subagent, keeping the task's first `M`
-and tasks root. Then run it, as Step 4 does when the check isolated it:
+and tasks root. Run Step 4's `Bash` check with the new round's flags: a fix round can change the profile.
+Then run it, as Step 4 does when the check isolated it:
 
 ```bash
 revmux --task <id> --run 02-after-fix --profile <picked> --no-tui \

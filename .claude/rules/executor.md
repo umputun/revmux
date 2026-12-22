@@ -59,7 +59,7 @@ Measured directly against the real CLI. Do not re-derive, and do not assume any 
 claude --print --output-format stream-json --verbose
        --model <m> --effort <e>
        --permission-mode auto
-       --tools=Bash,Read,Grep,Glob,WebFetch,WebSearch
+       --tools=Bash,Read,Grep,Glob,WebFetch,WebSearch   (the claude-tools knob; one argv element)
        --strict-mcp-config
        --setting-sources ""
        --disable-slash-commands

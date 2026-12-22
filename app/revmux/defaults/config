@@ -42,3 +42,9 @@
 # a container that is itself the isolation boundary sets danger-full-access, because codex's own
 # bubblewrap sandbox needs user namespaces and every command fails before it runs without them
 # codex-sandbox = read-only
+
+# tools claude agents may call, comma-separated, from Bash, Read, Grep, Glob, WebFetch, WebSearch.
+# Read is required, and an explicit blank is an error. Dropping WebFetch and WebSearch turns off those two
+# tools only: with Bash an agent still reaches the web through gh, curl and the like. Without Bash it runs
+# no command, so it cannot run the scope's git diff, and the skill refuses to launch such a scope
+# claude-tools = Bash,Read,Grep,Glob,WebFetch,WebSearch

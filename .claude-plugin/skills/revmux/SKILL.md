@@ -192,6 +192,15 @@ specifically wanted.
 
 ### Step 4: Run it — headless, overlay or web view
 
+**First, check that claude agents can run the scope.** Run `revmux config` with this run's flags and read
+`.knobs[] | select(.name == "claude-tools") | .value`. Claude runs as a finder when any
+`.roster[].executor` of the picked profile is `claude`, or under `--lenses` when its `.runner.executor` is.
+Claude runs as the verifier when verify is on and the profile's `verify` stage executor is `claude`.
+Synthesis does not count: its prompt forbids opening files or running commands. **When the list has no
+`Bash`, claude runs as a finder or verifier, and `scope.md` gives a command to run, launch nothing.** Tell the
+user that this scope needs `Bash` in `claude-tools`. revmux itself accepts a list without `Bash`, so nothing
+else stops the run: the agents review the working tree, guess the delta, and the report still looks normal.
+
 All return the same report on stdout and the same exit code.
 
 **Headless — the default:**

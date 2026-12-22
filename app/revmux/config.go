@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,6 +73,7 @@ type options struct {
 	WebIdle       time.Duration `long:"web-idle" ini-name:"web-idle" default:"5m" description:"stop the web viewer this long after the review ended with no page open"`
 	Profile       string        `long:"profile" ini-name:"profile" default:"comprehensive" description:"profile naming the roster to run"`
 	CodexSandbox  string        `long:"codex-sandbox" ini-name:"codex-sandbox" choice:"read-only" choice:"workspace-write" choice:"danger-full-access" default:"read-only" description:"sandbox codex agents run their commands under"`
+	ClaudeTools   string        `long:"claude-tools" ini-name:"claude-tools" default:"Bash,Read,Grep,Glob,WebFetch,WebSearch" description:"comma-separated tools claude agents may call"`
 
 	ConfigDir    string `long:"config-dir" no-ini:"true" description:"directory holding the config file and the prompt tree"`
 	Init         bool   `long:"init" no-ini:"true" description:"materialize the resolved prompt tree and a config template into ./.revmux/"`
@@ -88,6 +90,7 @@ type options struct {
 
 	layers      configLayers
 	knobOrigins map[string]string
+	claudeTools []string // --claude-tools after every layer, parsed once in parseArgs
 	showConfig  bool
 	showNew     bool
 	showInit    bool
@@ -171,6 +174,19 @@ func parseArgs(args []string) (options, error) {
 		}
 	}
 	o.knobOrigins = origins
+
+	// only the winning value is checked: a bad value in a layer the winner overrides is never read
+	tools, toolsErr := parseClaudeTools(o.ClaudeTools)
+	if toolsErr != nil {
+		switch origins["claude-tools"] {
+		case originProject:
+			return o, fmt.Errorf("parse %s: %w", filepath.Join(layers.project, configFileName), toolsErr)
+		case originUser:
+			return o, fmt.Errorf("parse %s: %w", filepath.Join(layers.user, configFileName), toolsErr)
+		}
+		return o, toolsErr
+	}
+	o.claudeTools, o.ClaudeTools = tools, strings.Join(tools, ",")
 	return o, nil
 }
 
@@ -326,6 +342,7 @@ func (o options) executorOpts(rc reviewContext, clk executor.Clock) executor.Opt
 		IdleTimeout:    o.IdleTimeout,
 		HardTimeout:    o.HardTimeout,
 		CodexSandbox:   o.CodexSandbox,
+		ClaudeTools:    o.claudeTools,
 		WorkDir:        rc.WorkDir,
 		PreserveAPIKey: o.PreserveAPIKey,
 		Clock:          clk,
@@ -363,7 +380,6 @@ func (o options) resolveContext() (reviewContext, error) {
 	if err := o.checkNames(); err != nil {
 		return reviewContext{}, err
 	}
-
 	dir, err := o.taskDir()
 	if err != nil {
 		return reviewContext{}, err
@@ -550,6 +566,37 @@ func (o options) workDir() (string, error) {
 		return "", fmt.Errorf("workdir %s is not a directory", dir)
 	}
 	return dir, nil
+}
+
+// claudeToolSet is the closed vocabulary of --claude-tools. Edit, Write and Task stay out: a reviewer
+// that can change the tree or fan out on its own breaks what the review stands for.
+var claudeToolSet = []string{"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch"}
+
+// parseClaudeTools parses --claude-tools into a list with no duplicates. An unknown name is an error
+// rather than a pass-through, so a typo cannot silently leave a reviewer with fewer tools than intended.
+// An explicit blank is an error too: it would otherwise fall back to the full list and widen a narrower
+// layer below it. Omission never reaches here blank, the flag default fills it.
+func parseClaudeTools(val string) ([]string, error) {
+	if strings.TrimSpace(val) == "" {
+		return nil, errors.New("--claude-tools is set but empty, omit it for the default list")
+	}
+	var out []string
+	for part := range strings.SplitSeq(val, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return nil, fmt.Errorf("--claude-tools %q: empty name in the list", val)
+		}
+		if !slices.Contains(claudeToolSet, part) {
+			return nil, fmt.Errorf("--claude-tools: unknown tool %q, want some of %s", part, strings.Join(claudeToolSet, ","))
+		}
+		if !slices.Contains(out, part) {
+			out = append(out, part)
+		}
+	}
+	if !slices.Contains(out, "Read") {
+		return nil, fmt.Errorf("--claude-tools %q: a reviewer needs at least Read", val)
+	}
+	return out, nil
 }
 
 // checkNames rejects a task or run name before it is joined into any path, through task.CheckName, the

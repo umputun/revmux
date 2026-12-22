@@ -68,7 +68,9 @@ type Opts struct {
 	IdleTimeout time.Duration
 	HardTimeout time.Duration
 	// CodexSandbox selects the codex --sandbox policy; empty means read-only.
-	CodexSandbox   string
+	CodexSandbox string
+	// ClaudeTools is the claude --tools allowlist; empty means Bash,Read,Grep,Glob,WebFetch,WebSearch.
+	ClaudeTools    []string
 	WorkDir        string
 	PreserveAPIKey bool
 	Clock          Clock

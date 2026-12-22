@@ -181,6 +181,7 @@ func TestParseArgs_knobOriginsNameTheWinningLayer(t *testing.T) {
 		"web-idle":        originDefault,
 		"verify-group-by": originDefault,
 		"codex-sandbox":   originDefault,
+		"claude-tools":    originDefault,
 	}
 	assert.Equal(t, want, o.knobOrigins)
 	assert.Len(t, o.knobOrigins, len(knobNames()), "every knob reports an origin")
@@ -337,7 +338,36 @@ func TestKnobNames_iniNameMatchesLongName(t *testing.T) {
 	}
 	assert.Equal(t, []string{"idle-timeout", "hard-timeout", "stagger-delay", "max-parallel",
 		"verify-groups", "verify-group-by", "tasks-dir", "auto-exit", "web-idle",
-		"profile", "codex-sandbox"}, knobNames())
+		"profile", "codex-sandbox", "claude-tools"}, knobNames())
+}
+
+func TestParseClaudeTools(t *testing.T) {
+	tests := []struct {
+		name, in string
+		want     []string
+		err      string
+	}{
+		{name: "full list", in: "Bash,Read,Grep,Glob,WebFetch,WebSearch", want: claudeToolSet},
+		{name: "read only", in: "Read,Grep,Glob", want: []string{"Read", "Grep", "Glob"}},
+		{name: "spaces and duplicates", in: " Read , Grep,Read, Glob ", want: []string{"Read", "Grep", "Glob"}},
+		{name: "unknown tool", in: "Read,Edit", err: `unknown tool "Edit"`},
+		{name: "case matters", in: "read", err: `unknown tool "read"`},
+		{name: "blank", in: " ", err: "set but empty"},
+		{name: "only commas", in: ",,", err: "empty name"},
+		{name: "empty name inside", in: "Read,,Grep", err: "empty name"},
+		{name: "no read", in: "Grep,Glob", err: "at least Read"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := parseClaudeTools(tc.in)
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestResolveContext_shapes(t *testing.T) {
@@ -604,6 +634,50 @@ func TestOptions_executorOpts(t *testing.T) {
 	assert.Equal(t, executor.Opts{IdleTimeout: time.Minute, HardTimeout: time.Hour, CodexSandbox: "danger-full-access",
 		WorkDir: "/resolved", PreserveAPIKey: true, Clock: clk}, got,
 		"the subprocess runs where {{WORKDIR}} points, never where the raw flag does")
+}
+
+func TestParseArgs_claudeToolsReachExecutor(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    []string
+		project string // body of ./.revmux/config, empty for none
+		want    []string
+		shown   string
+		err     string
+		noFile  bool
+	}{
+		{name: "omitted", want: claudeToolSet, shown: "Bash,Read,Grep,Glob,WebFetch,WebSearch"},
+		{name: "flag", args: []string{"--claude-tools", "Read, Grep,Read"}, want: []string{"Read", "Grep"}, shown: "Read,Grep"},
+		{name: "config layer", project: "claude-tools = Bash,Read\n", want: []string{"Bash", "Read"}, shown: "Bash,Read"},
+		{name: "blank flag over a narrower layer", args: []string{"--claude-tools="}, project: "claude-tools = Read\n",
+			err: "set but empty"},
+		{name: "blank config line", project: "claude-tools =\n", err: "set but empty"},
+		{name: "bad config value names its file", project: "claude-tools = Read,Edit\n",
+			err: filepath.Join(projectDirName, configFileName) + `: --claude-tools: unknown tool "Edit"`},
+		{name: "bad flag value names no file", args: []string{"--claude-tools", "Read,Edit"}, project: "claude-tools = Read\n",
+			err: `--claude-tools: unknown tool "Edit"`, noFile: true},
+		{name: "bad value in an overridden layer is never read", args: []string{"--claude-tools", "Read"},
+			project: "claude-tools = Read,Edit\n", want: []string{"Read"}, shown: "Read"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			home := isolate(t)
+			if tc.project != "" {
+				writeConfig(t, projectDirName, tc.project)
+			}
+			o, err := parseArgs(append([]string{"--task", "pr-1", "--config-dir", filepath.Join(home, "cfg")}, tc.args...))
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+				if tc.noFile {
+					assert.NotContains(t, err.Error(), "parse ")
+				}
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.shown, o.ClaudeTools, "revmux config reports the normalized winner")
+			assert.Equal(t, tc.want, o.executorOpts(reviewContext{}, nil).ClaudeTools)
+		})
+	}
 }
 
 func TestOptions_quietOpts(t *testing.T) {

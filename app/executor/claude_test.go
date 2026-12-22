@@ -139,6 +139,18 @@ func TestClaude_args_optionalFlagsOmitted(t *testing.T) {
 	assert.NotContains(t, args, "--disallowedTools", "the allowlist already excludes the edit tools")
 }
 
+func TestClaude_args_toolsFromOpts(t *testing.T) {
+	runner := fakeRunner("emit", writeFixture(t, cleanCapture(t)))
+	c := executor.NewClaude(runner, executor.Opts{ClaudeTools: []string{"Read", "Grep", "Glob"}})
+
+	_, err := c.Run(context.Background(), executor.Request{Prompt: "x"}, discardSink())
+	require.NoError(t, err)
+
+	args := runner.CommandCalls()[0].Args
+	assert.Contains(t, args, "--tools=Read,Grep,Glob", "--tools is variadic and must stay one argv element")
+	assert.NotContains(t, args, "--tools=Bash,Read,Grep,Glob,WebFetch,WebSearch")
+}
+
 func TestClaude_Run_clean(t *testing.T) {
 	path := writeFixture(t, cleanCapture(t))
 	sink := discardSink()
