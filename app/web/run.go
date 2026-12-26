@@ -29,12 +29,19 @@ const (
 const (
 	entryStage = "stage"
 	entryTool  = "tool"
+
+	// the stages as the pipeline names them in the archive
+	stageFind      = "find"
+	stageSynthesis = "synthesis"
+	stageVerify    = "verify"
 )
 
 var (
 	hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 	// progress an executor reports about the process itself, which is no tool call
 	processStatus = regexp.MustCompile(`^(answering|exit -?\d+)$`)
+	// what an executor reports of its own settings as the process starts
+	processSetting = regexp.MustCompile(`^(model|sandbox|reasoning effort|idle timeout): `)
 )
 
 type run struct {
@@ -51,6 +58,7 @@ type run struct {
 	// canceled is why and where the run was canceled, empty for one that was not
 	canceled string
 	over     bool // the round is final, so the newest event ends every clock
+	broken   bool // it is final without a report
 }
 
 // raisedFinding keeps the process beside the finding, since sources are not merged before synthesis.
@@ -72,7 +80,6 @@ type agent struct {
 	rostered bool
 	stage    int // index into run.stages, where a roster agent always belongs to the first
 	state    string
-	last     string
 	result   string // how it finished or why it failed, in the event's own words
 	scope    string // what it was started on, its lenses or the directories it verifies
 	found    []finding.Finding
@@ -119,7 +126,8 @@ func (r *run) feed(lines []byte) {
 	}
 }
 
-// apply folds one event in. A new pipeline.EventKind needs a case here or in agent.track.
+// apply folds one event in. A new pipeline.EventKind needs a case here, or one in agent.track for the log
+// and one in note for the columns.
 func (r *run) apply(ev pipeline.Event) {
 	if r.first.IsZero() {
 		r.first = ev.At
@@ -194,6 +202,16 @@ func (r *run) note(a *agent, ev pipeline.Event) {
 	case pipeline.EventAgentActivity, pipeline.EventDropped:
 		r.closeNote(a)
 		a.open = r.newNote(a, ev.At, ev.Text)
+	case pipeline.EventAgentState:
+		// a setting says only that the process is up
+		if !processSetting.MatchString(ev.Text) {
+			r.closeNote(a)
+			a.open = r.newNote(a, ev.At, ev.Text)
+			return
+		}
+		if a.open != nil && a.open.halt {
+			r.resume(a, ev.At)
+		}
 	case pipeline.EventAgentProgress:
 		if ev.Text == "" || processStatus.MatchString(ev.Text) {
 			return
@@ -202,8 +220,7 @@ func (r *run) note(a *agent, ev pipeline.Event) {
 			a.open = r.newNote(a, a.started, "Started")
 		}
 		if a.open.halt {
-			r.closeNote(a)
-			a.open = r.newNote(a, ev.At, "Working again")
+			r.resume(a, ev.At)
 		}
 		a.open.Calls = append(a.open.Calls, ev.Text)
 	case pipeline.EventAgentRetried, pipeline.EventRateLimit:
@@ -215,6 +232,12 @@ func (r *run) note(a *agent, ev pipeline.Event) {
 		r.closeNote(a)
 	default:
 	}
+}
+
+// resume ends a retry or a rate limit with a note for what the agent does before it says something.
+func (r *run) resume(a *agent, at time.Time) {
+	r.closeNote(a)
+	a.open = r.newNote(a, at, "Working again")
 }
 
 func (r *run) newNote(a *agent, at time.Time, text string) *note {
@@ -229,21 +252,23 @@ func (r *run) closeNote(a *agent) {
 	}
 }
 
-// agent returns the named agent, adding a row for one the launch record does not name. A round with no
+// agent returns the process an event names, adding one the launch record does not have. A round with no
 // launch record has no roster to ask, so there it is whoever appeared before the second stage.
 func (r *run) agent(name string) *agent {
-	if a := r.find(name); a != nil {
+	finder := len(r.stages) <= 1
+	if a := r.find(name, finder); a != nil {
 		return a
 	}
 	a := r.add(name, "")
-	a.rostered = r.launch == nil && len(r.stages) <= 1
+	a.rostered = r.launch == nil && finder
 	return a
 }
 
-// find looks an agent up without adding one, since the name may come from a request.
-func (r *run) find(name string) *agent {
+// find looks a process up without adding one, since a report may name a source the events never did. A
+// roster may name an agent like a later stage, so the finders are told apart from what runs after them.
+func (r *run) find(name string, finder bool) *agent {
 	for _, a := range r.agents {
-		if a.name == name {
+		if a.name == name && (a.stage == 0) == finder {
 			return a
 		}
 	}
@@ -307,35 +332,38 @@ func (a *agent) track(ev pipeline.Event) string {
 
 	switch ev.Kind {
 	case pipeline.EventAgentStarted:
-		a.state, a.started, a.last, a.scope = agentRunning, ev.At, "started", ev.Text
-		if ev.Text != "" {
-			a.last += " [" + ev.Text + "]"
+		a.state, a.started, a.scope = agentRunning, ev.At, ev.Text
+		if ev.Text == "" {
+			return "started"
 		}
+		return "started [" + ev.Text + "]"
 	case pipeline.EventAgentActivity, pipeline.EventAgentState:
-		a.state, a.last = agentRunning, ev.Text
+		a.state = agentRunning
+		return ev.Text
 	case pipeline.EventAgentProgress:
-		a.state, a.last = agentRunning, ev.Text
-		return ""
-	case pipeline.EventAgentDone:
-		a.state, a.last, a.result = agentDone, "done", ev.Text
-		if ev.Text != "" {
-			a.last += ", " + ev.Text
+		if !processStatus.MatchString(ev.Text) {
+			a.state = agentRunning
 		}
+	case pipeline.EventAgentDone:
+		a.state, a.result = agentDone, ev.Text
+		if ev.Text == "" {
+			return "done"
+		}
+		return "done, " + ev.Text
 	case pipeline.EventAgentRetried:
-		a.state, a.last = agentRetrying, "retrying: "+ev.Text
+		a.state = agentRetrying
+		return "retrying: " + ev.Text
 	case pipeline.EventAgentDegraded:
-		a.state, a.last, a.result = agentDegraded, "degraded: "+ev.Text, ev.Text
-	case pipeline.EventFindings:
-		a.last = strconv.Itoa(len(ev.Findings)) + " findings emitted"
-		return ""
+		a.state, a.result = agentDegraded, ev.Text
+		return "degraded: " + ev.Text
 	case pipeline.EventDropped:
 		return ev.Text
 	case pipeline.EventRateLimit:
-		a.state, a.last = agentLimited, "rate limited: "+ev.Text
+		a.state = agentLimited
+		return "rate limited: " + ev.Text
 	default:
-		return ""
 	}
-	return a.last
+	return ""
 }
 
 // due reports whether the agent has been quiet long enough for a tool call to earn a log line.

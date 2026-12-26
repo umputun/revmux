@@ -21,20 +21,20 @@ func TestRun_apply(t *testing.T) {
 		name  string
 		ev    pipeline.Event
 		state string
-		last  string
 		log   string
 		kind  string
 	}{
-		{name: "started", ev: pipeline.Event{Kind: pipeline.EventAgentStarted, Text: "bugs"}, state: agentRunning, last: "started [bugs]", log: "started [bugs]"},
-		{name: "started with no lenses", ev: pipeline.Event{Kind: pipeline.EventAgentStarted}, state: agentRunning, last: "started", log: "started"},
-		{name: "activity", ev: pipeline.Event{Kind: pipeline.EventAgentActivity, Text: "reading"}, state: agentRunning, last: "reading", log: "reading"},
-		{name: "state", ev: pipeline.Event{Kind: pipeline.EventAgentState, Text: "model: x"}, state: agentRunning, last: "model: x", log: "model: x"},
-		{name: "progress", ev: pipeline.Event{Kind: pipeline.EventAgentProgress, Text: "Bash ls"}, state: agentRunning, last: "Bash ls", log: "Bash ls", kind: entryTool},
-		{name: "done", ev: pipeline.Event{Kind: pipeline.EventAgentDone, Text: "3 findings"}, state: agentDone, last: "done, 3 findings", log: "done, 3 findings"},
-		{name: "retried", ev: pipeline.Event{Kind: pipeline.EventAgentRetried, Text: "stalled"}, state: agentRetrying, last: "retrying: stalled", log: "retrying: stalled"},
-		{name: "degraded", ev: pipeline.Event{Kind: pipeline.EventAgentDegraded, Text: "stalled"}, state: agentDegraded, last: "degraded: stalled", log: "degraded: stalled"},
-		{name: "rate limit", ev: pipeline.Event{Kind: pipeline.EventRateLimit, Text: "wait"}, state: agentLimited, last: "rate limited: wait", log: "rate limited: wait"},
-		{name: "findings", ev: pipeline.Event{Kind: pipeline.EventFindings, Findings: make([]finding.Finding, 2)}, state: agentWaiting, last: "2 findings emitted"},
+		{name: "started", ev: pipeline.Event{Kind: pipeline.EventAgentStarted, Text: "bugs"}, state: agentRunning, log: "started [bugs]"},
+		{name: "started with no lenses", ev: pipeline.Event{Kind: pipeline.EventAgentStarted}, state: agentRunning, log: "started"},
+		{name: "activity", ev: pipeline.Event{Kind: pipeline.EventAgentActivity, Text: "reading"}, state: agentRunning, log: "reading"},
+		{name: "state", ev: pipeline.Event{Kind: pipeline.EventAgentState, Text: "model: x"}, state: agentRunning, log: "model: x"},
+		{name: "progress", ev: pipeline.Event{Kind: pipeline.EventAgentProgress, Text: "Bash ls"}, state: agentRunning, log: "Bash ls", kind: entryTool},
+		{name: "progress of the process itself", ev: pipeline.Event{Kind: pipeline.EventAgentProgress, Text: "exit 1"}, state: agentWaiting, log: "exit 1", kind: entryTool},
+		{name: "done", ev: pipeline.Event{Kind: pipeline.EventAgentDone, Text: "3 findings"}, state: agentDone, log: "done, 3 findings"},
+		{name: "retried", ev: pipeline.Event{Kind: pipeline.EventAgentRetried, Text: "stalled"}, state: agentRetrying, log: "retrying: stalled"},
+		{name: "degraded", ev: pipeline.Event{Kind: pipeline.EventAgentDegraded, Text: "stalled"}, state: agentDegraded, log: "degraded: stalled"},
+		{name: "rate limit", ev: pipeline.Event{Kind: pipeline.EventRateLimit, Text: "wait"}, state: agentLimited, log: "rate limited: wait"},
+		{name: "findings", ev: pipeline.Event{Kind: pipeline.EventFindings, Findings: make([]finding.Finding, 2)}, state: agentWaiting},
 		{name: "dropped", ev: pipeline.Event{Kind: pipeline.EventDropped, Text: "dropped 1"}, state: agentWaiting, log: "dropped 1"},
 		{name: "unknown kind", ev: pipeline.Event{Kind: "brand_new", Text: "x"}, state: agentWaiting},
 	}
@@ -46,7 +46,6 @@ func TestRun_apply(t *testing.T) {
 
 			require.Len(t, r.agents, 1)
 			assert.Equal(t, tt.state, r.agents[0].state)
-			assert.Equal(t, tt.last, r.agents[0].last)
 			if tt.log == "" {
 				assert.Empty(t, r.entries)
 				return
@@ -104,7 +103,6 @@ func TestRun_apply_toolCallsEarnALineAfterSilence(t *testing.T) {
 		texts = append(texts, e.Text)
 	}
 	assert.Equal(t, []string{"one", "four", "found it", "six"}, texts)
-	assert.Equal(t, "six", r.agents[0].last)
 }
 
 func TestRun_count(t *testing.T) {
@@ -129,8 +127,26 @@ func TestRun_count(t *testing.T) {
 		assert.Len(t, r.found, 5)
 		r.feed(lines(t, synthesis, found("synthesis", 4)))
 		assert.Len(t, r.found, 4)
-		assert.Equal(t, "c-"+prompt.DerivedSpec("synthesis").Color, r.find("synthesis").class)
+		assert.Equal(t, "c-"+prompt.DerivedSpec("synthesis").Color, r.find("synthesis", false).class)
 	})
+}
+
+func TestRun_agent_finderNamedLikeAStage(t *testing.T) {
+	r := &run{}
+	r.feed(lines(t, launch(pipeline.LaunchAgent{Name: "synthesis", Runner: "codex"}, pipeline.LaunchAgent{Name: "bugs"}),
+		pipeline.Event{Kind: pipeline.EventStage, Stage: "find", At: start},
+		pipeline.Event{Kind: pipeline.EventAgentDegraded, Agent: "synthesis", Text: "stalled", At: start},
+		pipeline.Event{Kind: pipeline.EventFindings, Agent: "bugs", Findings: make([]finding.Finding, 3), At: start},
+		pipeline.Event{Kind: pipeline.EventStage, Stage: "synthesis", At: start},
+		pipeline.Event{Kind: pipeline.EventAgentStarted, Agent: "synthesis", At: start},
+		pipeline.Event{Kind: pipeline.EventFindings, Agent: "synthesis", Findings: make([]finding.Finding, 2), At: start}))
+
+	assert.Equal(t, agentDegraded, r.find("synthesis", true).state)
+	assert.Equal(t, agentRunning, r.find("synthesis", false).state)
+	assert.Len(t, r.found, 2)
+	merge := r.lanes(1, drawn{}, start)
+	require.Len(t, merge, 1)
+	assert.Empty(t, merge[0].Runner)
 }
 
 func TestRun_log(t *testing.T) {
@@ -166,16 +182,32 @@ func TestRun_note(t *testing.T) {
 		{name: "calls before anything was said", evs: []pipeline.Event{say(0, pipeline.EventAgentStarted, ""),
 			say(1, pipeline.EventAgentProgress, "Bash ls")}, open: &said{text: "Started", calls: []string{"Bash ls"}}},
 		{name: "what the process reports about itself is no call", evs: []pipeline.Event{say(0, pipeline.EventAgentActivity, "reading"),
-			say(1, pipeline.EventAgentProgress, "answering"), say(2, pipeline.EventAgentProgress, "exit 0"),
+			say(1, pipeline.EventAgentProgress, "answering"), say(2, pipeline.EventAgentProgress, "exit 1"),
 			say(3, pipeline.EventAgentProgress, "exit -1"), say(4, pipeline.EventAgentProgress, ""),
-			say(5, pipeline.EventAgentProgress, "exit 0 | cat")},
-			open: &said{text: "reading", calls: []string{"exit 0 | cat"}}},
+			say(5, pipeline.EventAgentProgress, "exit 1 | cat")},
+			open: &said{text: "reading", calls: []string{"exit 1 | cat"}}},
 		{name: "the end closes the note", evs: []pipeline.Event{say(0, pipeline.EventAgentActivity, "reading"),
 			say(1, pipeline.EventAgentDone, "2 findings")}, past: []said{{text: "reading"}}},
 		{name: "a retry stays in the history", evs: []pipeline.Event{say(0, pipeline.EventAgentActivity, "reading"),
 			say(1, pipeline.EventAgentRetried, "stalled"), say(2, pipeline.EventRateLimit, "wait"), say(3, pipeline.EventAgentProgress, "Bash ls")},
 			past: []said{{text: "reading"}, {text: "Retrying: stalled"}, {text: "Rate limited: wait"}},
 			open: &said{text: "Working again", calls: []string{"Bash ls"}}},
+		{name: "what a process prints as it starts is left out", evs: []pipeline.Event{say(0, pipeline.EventAgentStarted, ""),
+			say(1, pipeline.EventAgentState, "model: x"), say(1, pipeline.EventAgentState, "sandbox: read-only"),
+			say(1, pipeline.EventAgentState, "reasoning effort: high"), say(1, pipeline.EventAgentState, "idle timeout: 3m0s"),
+			say(2, pipeline.EventAgentActivity, "reading")}, open: &said{text: "reading"}},
+		{name: "a process started again ends the retry", evs: []pipeline.Event{say(0, pipeline.EventAgentRetried, "stalled"),
+			say(1, pipeline.EventAgentState, "model: x"), say(2, pipeline.EventAgentState, "sandbox: y")},
+			past: []said{{text: "Retrying: stalled"}}, open: &said{text: "Working again"}},
+		{name: "a provider's wait is shown before anything was said", evs: []pipeline.Event{say(0, pipeline.EventAgentStarted, ""),
+			say(1, pipeline.EventAgentState, "retrying (attempt 2) in 30s: Rate limit exceeded")},
+			open: &said{text: "retrying (attempt 2) in 30s: Rate limit exceeded"}},
+		{name: "a provider's wait right after a retry", evs: []pipeline.Event{say(0, pipeline.EventAgentRetried, "stalled"),
+			say(1, pipeline.EventAgentState, "retrying (attempt 2) in 30s: Rate limit exceeded")},
+			past: []said{{text: "Retrying: stalled"}}, open: &said{text: "retrying (attempt 2) in 30s: Rate limit exceeded"}},
+		{name: "a refused call is shown", evs: []pipeline.Event{say(0, pipeline.EventAgentStarted, ""),
+			say(1, pipeline.EventAgentProgress, "Bash rm"), say(2, pipeline.EventAgentState, "tool refused: Bash")},
+			past: []said{{text: "Started", calls: []string{"Bash rm"}}}, open: &said{text: "tool refused: Bash"}},
 		{name: "dropped findings outlive the end", evs: []pipeline.Event{say(0, pipeline.EventDropped, "dropped 1"),
 			say(0, pipeline.EventAgentDone, "2 findings")}, past: []said{{text: "dropped 1"}}},
 	}

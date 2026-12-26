@@ -120,7 +120,7 @@ type view struct {
 
 type raisedItem struct {
 	finding.Finding
-	Agent, Class string
+	Sources []source
 }
 
 type severityCount struct {
@@ -250,7 +250,7 @@ func (s *Server) refresh() {
 	if state == archive.RoundActive || state != s.state {
 		s.anchor = time.Now()
 	}
-	s.state, s.run.over = state, state.Final()
+	s.state, s.run.over, s.run.broken = state, state.Final(), state == archive.RoundIncomplete
 	if state == archive.RoundReported && s.report == nil {
 		rep, repErr := s.cfg.Round.Report()
 		if s.reportErr = repErr; repErr == nil {
@@ -308,9 +308,9 @@ func (s *Server) poll(w http.ResponseWriter, r *http.Request) {
 	}
 
 	q := r.URL.Query()
-	drawn, picked := archive.RoundState(q.Get("state")), q.Get("tab")
-	started := drawn == archive.RoundPending && v.State != archive.RoundPending
-	ended := v.State.Final() && !drawn.Final() && (picked == "" || picked == tabRaised)
+	was, picked := archive.RoundState(q.Get("state")), q.Get("tab")
+	started := was == archive.RoundPending && v.State != archive.RoundPending
+	ended := v.State.Final() && !was.Final() && (picked == "" || picked == tabRaised)
 	// columns the reader did not pick follow the review from stage to stage
 	moved := v.Tab == tabAgents && q.Get("stage") == "" && q.Get("drawn") != v.stage()
 	if started || ended || moved {
@@ -393,13 +393,14 @@ func (s *Server) view(r *http.Request) (view, error) {
 		v.Errors = append(v.Errors, s.run.canceled)
 	}
 
-	after, _ := strconv.Atoi(q.Get("after")) // a page sends none, which is everything
+	// a page sends no counts, which is everything
+	after, _ := strconv.Atoi(q.Get("after"))
 	after = max(after, 0)
 	switch v.Tab {
 	case tabAgents:
 		v.Drawn, _ = strconv.Atoi(q.Get("lanes"))
 		stage := slices.IndexFunc(v.Steps, func(sp step) bool { return sp.Current })
-		v.Lanes = s.run.lanes(max(stage, 0), v.Drawn, after, now)
+		v.Lanes = s.run.lanes(max(stage, 0), drawn{lanes: v.Drawn, notes: after}, now)
 	case tabRaised:
 		s.raised(&v)
 	case tabLog:
@@ -461,7 +462,7 @@ func (s *Server) raised(v *view) {
 			return sp.Name == stage && (sp.State == stepWaiting || sp.State == stepRunning)
 		})
 	}
-	merge, check := ahead("synthesis") && !merged, ahead("verify")
+	merge, check := ahead(stageSynthesis) && !merged, ahead(stageVerify)
 	switch {
 	case s.state.Final():
 		v.Ahead = "The review ended before these made it into a report."
@@ -486,9 +487,14 @@ func (s *Server) raised(v *view) {
 	}
 	for _, sev := range v.Severities {
 		for _, f := range s.run.found {
-			if f.Severity == sev.Name {
-				v.Raised = append(v.Raised, raisedItem{Finding: f.Finding, Agent: f.agent.name, Class: f.agent.class})
+			if f.Severity != sev.Name {
+				continue
 			}
+			from := f.Sources // a merge names the finders its findings came from
+			if f.agent.rostered {
+				from = []string{f.agent.name}
+			}
+			v.Raised = append(v.Raised, raisedItem{Finding: f.Finding, Sources: s.sources(from)})
 		}
 	}
 }
@@ -547,13 +553,7 @@ func (s *Server) findings(v *view) error {
 				}
 				*part.dst = doc
 			}
-			for _, name := range f.Sources {
-				src := source{Name: name}
-				if a := s.run.find(name); a != nil {
-					src.Class = a.class
-				}
-				item.Sources = append(item.Sources, src)
-			}
+			item.Sources = s.sources(f.Sources)
 			for _, a := range s.run.agents {
 				if a.rostered {
 					item.Votes = append(item.Votes, source{Name: a.name, Class: a.class, Raised: slices.Contains(f.Sources, a.name)})
@@ -563,6 +563,18 @@ func (s *Server) findings(v *view) error {
 		}
 	}
 	return nil
+}
+
+func (s *Server) sources(names []string) []source {
+	out := make([]source, 0, len(names))
+	for _, name := range names {
+		src := source{Name: name}
+		if a := s.run.find(name, true); a != nil {
+			src.Class = a.class
+		}
+		out = append(out, src)
+	}
+	return out
 }
 
 // severities counts the report's findings, or those raised so far while there is none, worst first. A

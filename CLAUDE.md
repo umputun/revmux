@@ -508,6 +508,8 @@ Stamping happens in `find`, not synthesis, or `--no-synthesis` runs carry invent
   fills `finding.Report.Stats.Stages[].Name` with. A rename on one side compiles and passes, and leaves one
   archive's two arrays calling the same stage different things.
   `app/ui/attach.go` spells `find` too, to tell the finders of a round that recorded no roster.
+  `app/web/run.go` spells all three but `report`: a rename leaves its page without the title of that step and
+  without the count a merge left.
   `manifest.json`'s `finished_at` is a third instance of it: `app/archive/size.go` decodes the marker
   through its own partial struct to date a task, rather than importing `package main`'s manifest type,
   so renaming that field in `app/revmux/artifacts.go` compiles and passes and leaves every task reporting no

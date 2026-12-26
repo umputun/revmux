@@ -98,6 +98,36 @@ func TestServer_escapesEverythingShown(t *testing.T) {
 	}
 }
 
+func TestServer_escapesWhatTheAgentsDo(t *testing.T) {
+	const bad = `<script>alert("x")</script>`
+	rd := &roundScript{state: archive.RoundActive}
+	say := func(kind pipeline.EventKind, text string) pipeline.Event {
+		return pipeline.Event{Kind: kind, Agent: "bugs", Text: text, At: start}
+	}
+	rd.add(t, launch(pipeline.LaunchAgent{Name: "bugs"}, pipeline.LaunchAgent{Name: "docs"}),
+		pipeline.Event{Kind: pipeline.EventStage, Stage: "find", At: start},
+		pipeline.Event{Kind: pipeline.EventAgentActivity, Agent: "docs", Text: "open " + bad, At: start},
+		pipeline.Event{Kind: pipeline.EventAgentProgress, Agent: "docs", Text: "open call " + bad, At: start},
+		say(pipeline.EventAgentActivity, "closed "+bad), say(pipeline.EventAgentProgress, "closed call "+bad),
+		pipeline.Event{Kind: pipeline.EventFindings, Agent: "bugs", At: start,
+			Findings: []finding.Finding{{Title: "title " + bad, File: "file " + bad, Severity: finding.Major}}},
+		say(pipeline.EventAgentDone, "1 findings"))
+	s, _ := serverOver(t, rd)
+	const shown = "&lt;script&gt;"
+	for q, want := range map[string][]string{
+		"?tab=agents": {"open " + shown, "open call " + shown, "closed " + shown, "closed call " + shown, "title " + shown},
+		"poll?state=active&tab=agents&drawn=find": {"open " + shown, "open call " + shown, "closed " + shown, "closed call " + shown, "title " + shown},
+		"?tab=raised":                  {"title " + shown, "file " + shown},
+		"poll?state=active&tab=raised": {"title " + shown, "file " + shown},
+	} {
+		body := get(s, s.Path()+q).Body.String()
+		assert.NotContains(t, body, "<script>", q)
+		for _, text := range want {
+			assert.Contains(t, body, text, q)
+		}
+	}
+}
+
 func TestServer_profileColor(t *testing.T) {
 	rd := &roundScript{state: archive.RoundActive}
 	rd.add(t, launch(pipeline.LaunchAgent{Name: "bugs", Color: "#ff8800"}))
@@ -208,8 +238,19 @@ func TestServer_page(t *testing.T) {
 		rd.add(t, pipeline.Event{Kind: pipeline.EventFindings, Agent: "bugs", At: start, Findings: []finding.Finding{
 			{Title: "small", Severity: finding.Minor}, {Title: "bad", Severity: finding.Major, File: "a.go", Line: 7}}})
 		body := get(s, s.Path()+"?tab=raised").Body.String()
-		assert.Contains(t, body, "</i>bugs <code>a.go:7</code>")
+		assert.Contains(t, body, "</i>bugs</span> <code>a.go:7</code>")
 		assert.Less(t, strings.Index(body, "<p>bad</p>"), strings.Index(body, "<p>small</p>"))
+	})
+
+	t.Run("merged findings keep who raised them", func(t *testing.T) {
+		rd := &roundScript{state: archive.RoundActive}
+		rd.add(t, launch(pipeline.LaunchAgent{Name: "bugs", Color: "6"}, pipeline.LaunchAgent{Name: "docs", Color: "5"}),
+			pipeline.Event{Kind: pipeline.EventStage, Stage: "find", At: start}, pipeline.Event{Kind: pipeline.EventStage, Stage: "synthesis", At: start},
+			pipeline.Event{Kind: pipeline.EventFindings, Agent: "synthesis", At: start,
+				Findings: []finding.Finding{{Title: "one", Severity: finding.Major, Sources: []string{"bugs", "docs"}}}})
+		s, _ := serverOver(t, rd)
+		assert.Contains(t, get(s, s.Path()+"?tab=raised").Body.String(),
+			`<span><i class="dot c-6"></i>bugs</span> <span><i class="dot c-5"></i>docs</span>`)
 	})
 
 	t.Run("raised so far promises only what the review does", func(t *testing.T) {
@@ -273,6 +314,7 @@ func TestServer_page(t *testing.T) {
 		for _, tab := range []string{"", "?tab=log", "?tab=raised"} {
 			body := get(s, s.Path()+tab).Body.String()
 			assert.Contains(t, body, "<em>1 failed</em>", tab)
+			assert.Contains(t, body, `<li class="stopped"><a id="step-find"`, tab)
 			assert.Contains(t, body, `<p class="error">canceled during find: interrupt</p>`, tab)
 		}
 	})

@@ -25,16 +25,25 @@
     follow = log !== null && pane.scrollHeight - pane.scrollTop - pane.clientHeight < 40;
     open = [...document.querySelectorAll("#lanes details[open]")].map((d) => d.id);
     tabsLeft = document.getElementById("tabs").scrollLeft;
-    scrolled = [...document.querySelectorAll("#lanes .body")].filter((b) => b.scrollTop > b.firstElementChild.offsetHeight)
-      .map((b) => ({ body: b, below: b.scrollHeight - b.scrollTop }));
+    scrolled = [...document.querySelectorAll("#lanes .body")].flatMap((body) => {
+      const top = body.getBoundingClientRect().top;
+      const read = [...body.querySelectorAll(".now details[open] > pre, .past > li")].find((el) => {
+        const box = el.getBoundingClientRect();
+        return box.top < top && box.bottom > top;
+      });
+      return read ? [{ body, read, y: read.getBoundingClientRect().top }] : [];
+    });
   });
   document.addEventListener("htmx:afterSwap", () => {
     toEnd();
-    // a list of commands stays open when its note is drawn again or moves down into the history, and
-    // notes put on top do not push away the ones being read
+    // a list of commands stays open when its note is drawn again or moves down into the history, and what
+    // is read at the top edge of a column stays there
     for (const id of open) document.getElementById(id)?.setAttribute("open", "");
     document.getElementById("tabs").scrollLeft = tabsLeft;
-    for (const s of scrolled) s.body.scrollTop = s.body.scrollHeight - s.below;
+    for (const { body, read, y } of scrolled) {
+      const el = read.isConnected ? read : document.getElementById(read.parentElement.id)?.querySelector("pre");
+      if (el) body.scrollTop += el.getBoundingClientRect().top - y;
+    }
   });
 
   document.addEventListener("htmx:sendError", () => {

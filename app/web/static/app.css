@@ -126,8 +126,7 @@ main.scroll { display: block; overflow: auto; }
 .early ul { margin-top: 16px; }
 .early li { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 2px 12px; padding: 11px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
 .early .sev { line-height: 21px; }
-.early small { grid-column: 2; color: var(--muted); font-size: 12.5px; }
-.early small code { margin-left: 12px; }
+.early small { grid-column: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; color: var(--muted); font-size: 12.5px; }
 
 .log { padding: 12px 24px 24px; }
 .log li { display: grid; grid-template-columns: 64px 180px minmax(0, 1fr); gap: 14px; align-items: baseline; padding: 4px 0; }
@@ -141,9 +140,9 @@ main.scroll { display: block; overflow: auto; }
 .log .launch pre { color: var(--dim); overflow-x: auto; font-size: 12px; }
 
 .report { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1.25fr) minmax(0, 1fr); }
-.rows { overflow: auto; border-right: 1px solid var(--rule); font-size: 13.5px; line-height: 1.45; }
+.rows { overflow: auto; scroll-padding-top: 40px; border-right: 1px solid var(--rule); font-size: 13.5px; line-height: 1.45; }
 .row { display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(0, 170px) 68px 76px; gap: 14px; padding: 11px 24px; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
-.row.head { position: sticky; top: 0; border: 0; background: var(--ground); color: var(--muted); font-size: 12.5px; padding-bottom: 8px; }
+.row.head { white-space: nowrap; position: sticky; top: 0; border: 0; background: var(--ground); color: var(--muted); font-size: 12.5px; padding-bottom: 8px; }
 .row > :last-child { text-align: right; }
 .row code { color: var(--dim); }
 a.row > :last-child { color: var(--dim); font-variant-numeric: tabular-nums; }

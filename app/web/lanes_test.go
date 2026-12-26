@@ -26,7 +26,7 @@ func TestRun_lanes(t *testing.T) {
 		happened(20, pipeline.EventAgentActivity, "bugs", "two"),
 		happened(30, pipeline.EventAgentActivity, "bugs", "three")))
 
-	all := r.lanes(0, 0, 0, at(40))
+	all := r.lanes(0, drawn{}, at(40))
 	require.Len(t, all, 2)
 	assert.Equal(t, "lane-0", all[0].ID)
 	assert.Equal(t, "bugs", all[0].Name)
@@ -40,21 +40,21 @@ func TestRun_lanes(t *testing.T) {
 
 	r.feed(lines(t, happened(40, pipeline.EventAgentActivity, "bugs", "four"),
 		happened(41, pipeline.EventAgentActivity, "late", "a"), happened(42, pipeline.EventAgentActivity, "late", "b")))
-	newer := r.lanes(0, 2, 2, at(50))
+	newer := r.lanes(0, drawn{lanes: 2, notes: 2}, at(50))
 	require.Len(t, newer, 3)
 	require.Len(t, newer[0].Past, 1, "a drawn column gets only what closed since")
 	assert.Equal(t, "three", newer[0].Past[0].Text)
 	assert.Len(t, newer[2].Past, 1)
-	assert.Len(t, r.lanes(0, 2, 99, at(50))[2].Past, 1, "a column the page does not have comes whole")
+	assert.Len(t, r.lanes(0, drawn{lanes: 2, notes: 99}, at(50))[2].Past, 1, "a column the page does not have comes whole")
 
 	r.feed(lines(t, pipeline.Event{Kind: pipeline.EventStage, Stage: "synthesis", At: at(60)},
 		happened(60, pipeline.EventAgentStarted, "synthesis", "merging 5 findings")))
-	assert.Len(t, r.lanes(0, 0, 0, at(61)), 3)
-	merge := r.lanes(1, 0, 0, at(61))
+	assert.Len(t, r.lanes(0, drawn{}, at(61)), 3)
+	merge := r.lanes(1, drawn{}, at(61))
 	require.Len(t, merge, 1)
 	assert.Equal(t, "Merge", merge[0].Name)
 	assert.Equal(t, "Started on merging 5 findings", merge[0].Now)
-	assert.Empty(t, (&run{}).lanes(0, 0, 0, at(0)))
+	assert.Empty(t, (&run{}).lanes(0, drawn{}, at(0)))
 }
 
 func TestRun_lanes_states(t *testing.T) {
@@ -80,6 +80,10 @@ func TestRun_lanes_states(t *testing.T) {
 			state: agentRetrying, now: "Retrying: stalled", time: "0:30"},
 		{name: "rate limited", evs: []pipeline.Event{begun, happened(9, pipeline.EventRateLimit, "bugs", "wait")},
 			state: agentLimited, now: "Rate limited: wait", time: "0:30"},
+		{name: "retried and started again", evs: []pipeline.Event{begun, happened(9, pipeline.EventAgentRetried, "bugs", "stalled"),
+			happened(12, pipeline.EventAgentState, "bugs", "model: x")}, state: agentRunning, now: "Working again", time: "0:30"},
+		{name: "refused and gone", evs: []pipeline.Event{begun, happened(9, pipeline.EventRateLimit, "bugs", "rejected"),
+			happened(12, pipeline.EventAgentProgress, "bugs", "exit 1")}, state: agentLimited, now: "Rate limited: rejected", time: "0:30"},
 		{name: "failed", evs: []pipeline.Event{begun, said, happened(9, pipeline.EventAgentDegraded, "bugs", "stalled")},
 			state: agentDegraded, now: "Failed: stalled", time: "0:09"},
 		{name: "done", evs: []pipeline.Event{begun, said, found, happened(9, pipeline.EventAgentDone, "bugs", "2 findings")},
@@ -94,7 +98,7 @@ func TestRun_lanes_states(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			r := &run{over: tt.over}
 			r.feed(lines(t, append([]pipeline.Event{launch(pipeline.LaunchAgent{Name: "bugs"})}, tt.evs...)...))
-			got := r.lanes(0, 0, 0, at(30))
+			got := r.lanes(0, drawn{}, at(30))
 			require.Len(t, got, 1)
 			assert.Equal(t, []string{tt.state, tt.now, tt.aside, tt.time}, []string{got[0].State, got[0].Now, got[0].Aside, got[0].Time})
 			if tt.name == "done" {
@@ -108,10 +112,10 @@ func TestRun_lanes_timesOfAFinalRound(t *testing.T) {
 	r := &run{}
 	r.feed(lines(t, happened(0, pipeline.EventAgentStarted, "a", ""), happened(10, pipeline.EventAgentStarted, "b", ""),
 		happened(50, pipeline.EventAgentDone, "a", "0 findings")))
-	assert.Equal(t, "1:30", r.lanes(0, 0, 0, at(100))[1].Time, "a silent running agent keeps getting longer")
+	assert.Equal(t, "1:30", r.lanes(0, drawn{}, at(100))[1].Time, "a silent running agent keeps getting longer")
 	assert.Equal(t, "1:40", clock(r.elapsed(at(100))))
 	r.over = true
-	got := r.lanes(0, 0, 0, at(100))
+	got := r.lanes(0, drawn{}, at(100))
 	assert.Equal(t, "0:50", got[0].Time)
 	assert.Equal(t, "0:40", got[1].Time, "a final round is measured to its newest event")
 	assert.Equal(t, "0:50", clock(r.elapsed(at(100))))
@@ -120,9 +124,9 @@ func TestRun_lanes_timesOfAFinalRound(t *testing.T) {
 func TestRun_lanes_keepWhatTheyWereDrawnFrom(t *testing.T) {
 	r := &run{}
 	r.feed(lines(t, happened(0, pipeline.EventAgentActivity, "a", "reading"), happened(1, pipeline.EventAgentProgress, "a", "Bash ls")))
-	drawn := r.lanes(0, 0, 0, at(2))
+	before := r.lanes(0, drawn{}, at(2))
 	r.feed(lines(t, happened(3, pipeline.EventAgentProgress, "a", "Bash pwd")))
-	assert.Equal(t, []string{"Bash ls"}, drawn[0].Open.Calls)
+	assert.Equal(t, []string{"Bash ls"}, before[0].Open.Calls)
 }
 
 func TestRun_lanes_verifyGroup(t *testing.T) {
@@ -133,11 +137,29 @@ func TestRun_lanes_verifyGroup(t *testing.T) {
 		pipeline.Event{Kind: pipeline.EventStage, Stage: "verify", At: at(9)},
 		happened(9, pipeline.EventAgentStarted, "verify app", "app"),
 		happened(12, pipeline.EventAgentDone, "verify app", "3 of 4 kept")))
-	got := r.lanes(1, 0, 0, at(20))
+	got := r.lanes(1, drawn{}, at(20))
 	require.Len(t, got, 1)
 	assert.Equal(t, "verify app", got[0].Name)
 	assert.Equal(t, "codex gpt-6.2-sol, high", got[0].Runner)
 	assert.Equal(t, "3 of 4 kept", got[0].Now)
+}
+
+func TestRun_runner(t *testing.T) {
+	tests := []struct{ runner, want string }{
+		{"claude", "claude"},
+		{"claude/opus:high", "claude opus, high"},
+		{"codex:high", "codex, high"},
+		{"opencode/ollama/qwen3:8b", "opencode ollama/qwen3:8b"},
+		{"opencode/ollama/qwen3:8b:high", "opencode ollama/qwen3:8b, high"},
+		{"opencode/openrouter/qwen/qwen3-coder:free", "opencode openrouter/qwen/qwen3-coder:free"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.runner, func(t *testing.T) {
+			r := &run{}
+			r.feed(lines(t, launch(pipeline.LaunchAgent{Name: "bugs", Runner: tt.runner})))
+			assert.Equal(t, tt.want, r.lanes(0, drawn{}, start)[0].Runner)
+		})
+	}
 }
 
 func TestRun_steps(t *testing.T) {
@@ -165,9 +187,10 @@ func TestRun_steps(t *testing.T) {
 	assert.Equal(t, step{Name: "verify", Title: "Verify", State: stepRunning, Time: "0:10"}, got[2])
 
 	r.over = true
-	assert.Equal(t, stepDone, r.steps(at(30))[2].State, "verify with nothing to check")
-	r.feed(lines(t, happened(25, pipeline.EventAgentStarted, "verify app", "app")))
-	assert.Equal(t, stepStopped, r.steps(at(30))[2].State)
+	assert.Equal(t, stepDone, r.steps(at(30))[2].State)
+	r.broken = true
+	assert.Equal(t, []string{stepDone, stepDone, stepStopped},
+		[]string{r.steps(at(30))[0].State, r.steps(at(30))[1].State, r.steps(at(30))[2].State}, "a run without a report ended in its last stage")
 
 	t.Run("a skipped stage is not announced", func(t *testing.T) {
 		began := launch()

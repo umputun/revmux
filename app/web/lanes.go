@@ -8,6 +8,7 @@ import (
 
 	"github.com/umputun/revmux/app/finding"
 	"github.com/umputun/revmux/app/pipeline"
+	"github.com/umputun/revmux/app/prompt"
 )
 
 // quietAfter is how long a running agent goes without an event before its lane says so. It marks silence
@@ -22,7 +23,7 @@ const (
 )
 
 // stageTitles are the reader's words for the pipeline's stage names.
-var stageTitles = map[string]string{"find": "Find", "synthesis": "Merge", "verify": "Verify"}
+var stageTitles = map[string]string{stageFind: "Find", stageSynthesis: "Merge", stageVerify: "Verify"}
 
 // step is one stage in the page's header.
 type step struct {
@@ -43,9 +44,15 @@ type lane struct {
 	Past   []note // newest first
 }
 
-// lanes returns the columns of one stage, in an order that only grows. The first drawn of them carry only
-// the notes closed after the first after of the run, since a page that asks has the others.
-func (r *run) lanes(stage, drawn, after int, now time.Time) []lane {
+// drawn is what a page that asks for more already has.
+type drawn struct {
+	lanes int
+	notes int // closed notes of the whole run
+}
+
+// lanes returns the columns of one stage, in an order that only grows. Those the page has carry only the
+// notes closed since.
+func (r *run) lanes(stage int, has drawn, now time.Time) []lane {
 	now = r.until(now)
 	out := []lane{}
 	for i, a := range r.agents {
@@ -54,7 +61,7 @@ func (r *run) lanes(stage, drawn, after int, now time.Time) []lane {
 		}
 		ln := lane{ID: fmt.Sprintf("lane-%d", i), Name: a.name, Class: a.class, State: a.state, Runner: r.runner(a)}
 		if !a.rostered {
-			ln.Name = stageTitle(a.name)
+			ln.Name = r.stageTitle(a.name)
 		}
 		if r.over && !a.finished() {
 			ln.State = agentStopped
@@ -67,8 +74,8 @@ func (r *run) lanes(stage, drawn, after int, now time.Time) []lane {
 			ln.Time = clock(end.Sub(a.started))
 		}
 		a.describe(&ln, now)
-		since := after
-		if len(out) >= drawn {
+		since := has.notes
+		if len(out) >= has.lanes {
 			since = 0
 		}
 		for _, n := range slices.Backward(r.past[min(since, len(r.past)):]) {
@@ -107,7 +114,7 @@ func (a *agent) describe(ln *lane, now time.Time) {
 	case agentDone:
 		ln.Now = a.result
 		if a.rostered {
-			ln.Now, ln.Raised = "Raised nothing", worstFirst(a.found)
+			ln.Now, ln.Raised = "Raised nothing", a.worstFirst()
 			if n := len(a.found); n > 0 {
 				ln.Now = fmt.Sprintf("Raised %d", n)
 			}
@@ -134,14 +141,18 @@ func (r *run) runner(a *agent) string {
 	}
 	raw := ""
 	for _, la := range r.launch.Agents {
-		if la.Name == a.name {
+		if la.Name == a.name && a.rostered {
 			raw = la.Runner
 		}
 	}
 	if raw == "" && a.stage < len(r.stages) {
 		raw = r.launchStage(r.stages[a.stage].name).Runner
 	}
-	return strings.Replace(strings.Replace(raw, "/", " ", 1), ":", ", ", 1)
+	// a model id may carry colons of its own, so only an effort is split off
+	if i := strings.LastIndex(raw, ":"); i >= 0 && slices.Contains(prompt.Efforts(), raw[i+1:]) {
+		raw = raw[:i] + ", " + raw[i+1:]
+	}
+	return strings.Replace(raw, "/", " ", 1)
 }
 
 func (r *run) launchStage(name string) pipeline.LaunchPrompt {
@@ -158,7 +169,7 @@ func (r *run) steps(now time.Time) []step {
 	now = r.until(now)
 	out := make([]step, 0, len(stageTitles))
 	for i, st := range r.stages {
-		sp := step{Name: st.name, Title: stageTitle(st.name), State: stepDone}
+		sp := step{Name: st.name, Title: r.stageTitle(st.name), State: stepDone}
 		sp.Figure, sp.Failed = r.figure(i)
 		end := now
 		switch {
@@ -166,7 +177,7 @@ func (r *run) steps(now time.Time) []step {
 			end = r.stages[i+1].at
 		case !r.over:
 			sp.State = stepRunning
-		case !r.settled(i):
+		case r.broken:
 			sp.State = stepStopped
 		}
 		sp.Time = clock(end.Sub(st.at))
@@ -175,26 +186,16 @@ func (r *run) steps(now time.Time) []step {
 	if r.launch == nil || r.over {
 		return out
 	}
-	names := []string{"find"}
+	names := []string{stageFind}
 	for _, st := range r.launch.Stages {
 		if !st.Skipped {
 			names = append(names, st.Name)
 		}
 	}
 	for _, name := range names[min(len(r.stages), len(names)):] {
-		out = append(out, step{Name: name, Title: stageTitle(name), State: stepWaiting})
+		out = append(out, step{Name: name, Title: r.stageTitle(name), State: stepWaiting})
 	}
 	return out
-}
-
-// settled reports whether every agent of the stage came to an end of its own.
-func (r *run) settled(stage int) bool {
-	for _, a := range r.agents {
-		if a.stage == stage && !a.finished() {
-			return false
-		}
-	}
-	return true
 }
 
 // figure sums a stage up: how many agents are through while it runs, what it left after, and how many failed.
@@ -219,13 +220,13 @@ func (r *run) figure(stage int) (text string, failed int) {
 		text = fmt.Sprintf("%d of %d done", done, total)
 	case done+failed == total && stage == 0:
 		text = fmt.Sprintf("%d raised", raised)
-	case done == total && r.stages[stage].name == "synthesis":
+	case done == total && r.stages[stage].name == stageSynthesis:
 		text = fmt.Sprintf("%d left", raised)
 	}
 	return text, failed
 }
 
-func worstFirst(found []finding.Finding) []finding.Finding {
+func (a *agent) worstFirst() []finding.Finding {
 	order := []finding.Severity{finding.Critical, finding.Major, finding.Minor}
 	rank := func(f finding.Finding) int {
 		if i := slices.Index(order, f.Severity); i >= 0 {
@@ -233,10 +234,10 @@ func worstFirst(found []finding.Finding) []finding.Finding {
 		}
 		return len(order)
 	}
-	return slices.SortedStableFunc(slices.Values(found), func(a, b finding.Finding) int { return rank(a) - rank(b) })
+	return slices.SortedStableFunc(slices.Values(a.found), func(x, y finding.Finding) int { return rank(x) - rank(y) })
 }
 
-func stageTitle(name string) string {
+func (r *run) stageTitle(name string) string {
 	if title, ok := stageTitles[name]; ok {
 		return title
 	}

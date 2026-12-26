@@ -56,7 +56,7 @@
 {{define "raised" -}}
 <div id="raised" class="early"{{if .Swap}} hx-swap-oob="true"{{end}}>
 <p>{{.Ahead}}</p>
-{{if .Raised}}<ul>{{range .Raised}}<li><em class="sev {{.Severity}}">{{.Severity.Heading}}</em><p>{{inline .Title}}</p><small><i class="dot {{.Class}}"></i>{{.Agent}} <code>{{.Location}}</code></small></li>
+{{if .Raised}}<ul>{{range .Raised}}<li><em class="sev {{.Severity}}">{{.Severity.Heading}}</em><p>{{inline .Title}}</p><small>{{range .Sources}}<span><i class="dot {{.Class}}"></i>{{.Name}}</span> {{end}}<code>{{.Location}}</code></small></li>
 {{end}}</ul>{{end}}
 </div>
 {{- end}}

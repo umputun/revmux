@@ -33,11 +33,13 @@ Two rules of reading a round another process writes are easy to break:
 A round killed before it created `events.jsonl` looks the same as one that has not started, so it stays `pending`.
 That is why a pending viewer has a limit of its own.
 
-The folding rules in `run.go` are the TUI's: the same status text per event, the same silence before a tool
+The folding rules in `run.go` are the TUI's: the same log line per event, the same silence before a tool
 call earns a log line, the same findings count.
 The columns in `lanes.go` are the page's own: `run.note` puts every tool call under the last thing its agent
-said, and a line the executor writes about the process itself, `answering` or `exit 0`, is no tool call.
-A new `EventKind` needs a case in `run.apply` or `agent.track`.
+said, and a line the executor writes about the process itself, `answering` or `exit -1`, is no tool call.
+The event that follows an exit code says what became of the agent.
+A new `EventKind` needs a case in `run.apply`, or for one of an agent a case in `agent.track` for the log and
+one in `run.note` for the columns, which otherwise never show it.
 
 Inputs are read when the round changes state, not on every request.
 The review writes the inherited profile before `events.jsonl`, so the read in the active state finds it.
@@ -98,12 +100,12 @@ Check a change here in WebKit as well as Chromium. They differ on exactly these 
 The page is laid out for a browser and does not copy the TUI.
 Prose is in the system font. Fixed width with ligatures off is for commands, paths and code alone.
 Blue is running, green is finished, crimson is critical or failed, and amber is major, retrying or rate limited.
-A color means one of these or an agent, and nothing else on the page has one.
+A color means one of these or an agent. The one exception is the keyboard focus ring, which is blue.
 
 While the review runs there is one column per agent of one stage, never of all stages: seven columns of a
 review with verify groups are unreadable. The header's steps choose the stage.
-The top of a column is what the agent does now, in the largest text on the page, because that is what a
-reader looks for. Its age shows only after `quietAfter`, as silence and not as a stall, which the watchdog
+The top of a column is what the agent does now, in the largest text of the column, because that is what
+a reader looks for. Its age shows only after `quietAfter`, as silence and not as a stall, which the watchdog
 alone decides.
 A failed agent stays counted in the header on every tab, since the findings it did not deliver are missing
 from all of them.
