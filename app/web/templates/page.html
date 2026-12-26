@@ -12,14 +12,18 @@
 </head>
 <body>
 {{template "top" .}}
-<div class="board">{{template "board" .}}</div>
 {{template "tabs" .}}
-<main id="pane" tabindex="0">
-{{if eq .Tab "log"}}{{if eq .State "pending"}}<p class="notice">No review has started in this round yet. This page follows it as soon as one does.</p>{{end}}<ol id="log" class="log{{if .Agent}} one{{end}}">
-{{template "entries" .}}</ol>
-{{else if eq .Tab "findings"}}{{template "findings" .}}
-{{else}}{{template "document" .Doc}}{{end}}
+{{if eq .Tab "agents"}}<main id="pane">
+<div id="lanes" class="lanes">
+{{range .Lanes}}{{template "lane" .}}{{end}}</div>
+<p class="notice">{{if eq .State "pending"}}No review has started in this round yet. This page follows it as soon as one does.{{else if eq .State "active"}}No agent has started here yet.{{else}}No agent ran here.{{end}}</p>
 </main>
+{{else if eq .Tab "findings"}}<main id="pane">{{template "findings" .}}</main>
+{{else}}<main id="pane" class="scroll" tabindex="0">
+{{if eq .Tab "log"}}<ol id="log" class="log">
+{{template "entries" .}}</ol>
+{{else if eq .Tab "raised"}}{{template "raised" .}}
+{{else}}{{template "document" .Doc}}{{end}}</main>{{end}}
 {{template "poller" .}}
 </body>
 </html>

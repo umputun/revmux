@@ -35,6 +35,8 @@ That is why a pending viewer has a limit of its own.
 
 The folding rules in `run.go` are the TUI's: the same status text per event, the same silence before a tool
 call earns a log line, the same findings count.
+The columns in `lanes.go` are the page's own: `run.note` puts every tool call under the last thing its agent
+said, and a line the executor writes about the process itself, `answering` or `exit 0`, is no tool call.
 A new `EventKind` needs a case in `run.apply` or `agent.track`.
 
 Inputs are read when the round changes state, not on every request.
@@ -49,8 +51,8 @@ Each of these closes one way in, so none is spare:
 - Every route sits under a random key. That keeps out other users of the machine and a web page that points
   its own DNS name at loopback, so there is no separate Host check.
 - The address carries the key, so it goes to stdout and nowhere else.
-- No path comes from a request. A tab is looked up among the loaded documents and an agent among the known
-  ones; anything else is a 404.
+- No path comes from a request. A tab is looked up among the loaded documents and a stage among those that
+  started; anything else is a 404.
 - An input that resolves outside the round gets a notice, never its content. `revmux attach` does the same; the
   TUI of a running review does follow such a link.
 - `html/template` everywhere, and our own goldmark renderers for raw HTML, links and images, which come out
@@ -75,8 +77,16 @@ Poll addresses are built with `url.Values` and handed to the template whole: `ht
 HTML and not as a URL, and shipped agent names contain `+`.
 The interval is written in milliseconds, because Go prints a minute as `1m0s` and htmx reads that as a second.
 
-`app.js` holds only what htmx and CSS cannot do, and each part answers a defect seen in a browser.
-An answer is dropped while the primary button is down, or the click on a row is lost.
+A closed note never changes, so a poll sends the top of each column whole and prepends only the notes closed
+since. It also carries how many columns the page has, because a verify group that just started has no closed
+note a cursor could show it by, and a column the page lacks is sent whole.
+A note keeps its id when it closes, which is how `app.js` opens its command list again after the swap.
+An `Agents` page whose address names no stage loads again when the next stage starts, and one that names a
+stage stays. `raised` is an alias of `findings` once the report is in, or a reload would end in a 404.
+
+`app.js` holds only what htmx and CSS cannot do: which finding is shown, the copy button, and what a swap would
+otherwise lose, each of those a defect seen in a browser.
+An answer is dropped while the primary button is down, or the click on a link is lost.
 That covers a reload too, which htmx does before it asks about a swap.
 `dragend` has to end that state too: WebKit sends neither `pointerup` nor `pointercancel` after a link drag,
 and a page that misses the end never updates again.
@@ -85,25 +95,29 @@ Check a change here in WebKit as well as Chromium. They differ on exactly these 
 
 ### The look
 
-All text is fixed width with ligatures off, so a logged command reads as it ran.
-Amber is running and major, green is finished, crimson is critical.
+The page is laid out for a browser and does not copy the TUI.
+Prose is in the system font. Fixed width with ligatures off is for commands, paths and code alone.
+Blue is running, green is finished, crimson is critical or failed, and amber is major, retrying or rate limited.
+A color means one of these or an agent, and nothing else on the page has one.
+
+While the review runs there is one column per agent of one stage, never of all stages: seven columns of a
+review with verify groups are unreadable. The header's steps choose the stage.
+The top of a column is what the agent does now, in the largest text on the page, because that is what a
+reader looks for. Its age shows only after `quietAfter`, as silence and not as a stall, which the watchdog
+alone decides.
+A failed agent stays counted in the header on every tab, since the findings it did not deliver are missing
+from all of them.
+Afterwards the findings are a list with a reader beside it, below 1000 px above it. Every finding is in the
+page and `app.js` shows one, so the page reads as a plain list without the script.
 
 Colors follow the terminal theme inside agterm, light themes included, and are a dark graphite set anywhere else.
 agterm gives every page `--agterm-background`, `--agterm-foreground` and `--agterm-color-0` to `-15`;
 `app.css` reads each with the graphite value as its fallback and never sets one.
 The quieter text colors, the panels and the rules are mixes of the foreground into the background.
+A palette color used for text is mixed toward the foreground, since a light theme's yellow is unreadable as it is.
 Palette slots 0, 7, 8 and 15 come from the text color too, since black or white is often the background itself.
 A new color comes from these variables, never from a literal, and is looked at on a light theme as well: a
 native control drawn by the browser follows `color-scheme` and not the theme, which is why the scrollbar and
 the task-list checkboxes are colored here.
 The page picks up a changed theme when it is loaded again.
-
-The fonts are the reader's own, JetBrains Mono, then Menlo, then Monaco; none is shipped.
-The page is for watching a review, so it keeps what the TUI shows at a glance: the stage beside the state word,
-the findings by severity while they come in, and each running agent's activity in the main text color and up to
-500 px wide.
-The track takes what width is left, and its stage names need 480 px of it, so they show above 1400 px.
-One agent's log names the agent in its tab, where "All agents" leads back, and drops the name from its lines.
-The agent table's track is a faint bar with marks where the agent did something, on one time axis for all rows.
-Marks closer than `markStep` are drawn as one.
-Below 900 px the last-activity column goes and the list of titles moves above the findings.
+No font is shipped.

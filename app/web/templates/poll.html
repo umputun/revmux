@@ -1,5 +1,9 @@
 {{template "poller" .}}
 {{template "top" .}}
-{{template "board" .}}
-{{if .Tabs}}{{template "tabs" .}}{{end}}
+{{template "tabs" .}}
+{{range $i, $lane := .Lanes}}{{if lt $i $.Drawn}}{{with $lane}}<header id="{{.ID}}-head" hx-swap-oob="true">{{template "lane-head" .}}</header>
+<div id="{{.ID}}-now" class="now" hx-swap-oob="true">{{template "lane-now" .}}</div>
+{{if .Past}}<ol hx-swap-oob="afterbegin:#{{.ID}}-past">{{template "notes" .Past}}</ol>
+{{end}}{{end}}{{else}}<div hx-swap-oob="beforeend:#lanes">{{template "lane" $lane}}</div>
+{{end}}{{end}}{{if eq .Tab "raised"}}{{template "raised" .}}{{end}}
 {{if .Entries}}<ol hx-swap-oob="beforeend:#log">{{template "entries" .}}</ol>{{end}}

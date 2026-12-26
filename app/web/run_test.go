@@ -105,7 +105,6 @@ func TestRun_apply_toolCallsEarnALineAfterSilence(t *testing.T) {
 	}
 	assert.Equal(t, []string{"one", "four", "found it", "six"}, texts)
 	assert.Equal(t, "six", r.agents[0].last)
-	assert.Len(t, r.agents[0].marks, 7)
 }
 
 func TestRun_count(t *testing.T) {
@@ -141,46 +140,67 @@ func TestRun_log(t *testing.T) {
 	}
 	r.feed(lines(t, say("a", "1"), say("b", "2"), say("a", "3")))
 
-	assert.Len(t, r.log("", 0), 3)
-	assert.Len(t, r.log("", 2), 1)
-	assert.Empty(t, r.log("", 99))
-	assert.Len(t, r.log("a", 0), 2)
-	assert.Len(t, r.log("a", 1), 1)
+	assert.Len(t, r.log(0), 3)
+	assert.Len(t, r.log(2), 1)
+	assert.Empty(t, r.log(99))
 }
 
-func TestRun_board(t *testing.T) {
-	at := func(sec int) time.Time { return start.Add(time.Duration(sec) * time.Second) }
-	r := &run{}
-	r.feed(lines(t,
-		pipeline.Event{Kind: pipeline.EventStage, Stage: "find", At: at(0)},
-		pipeline.Event{Kind: pipeline.EventAgentStarted, Agent: "a", At: at(0)},
-		pipeline.Event{Kind: pipeline.EventAgentStarted, Agent: "b", At: at(10)},
-		pipeline.Event{Kind: pipeline.EventAgentActivity, Agent: "a", Text: "x", At: at(20)},
-		pipeline.Event{Kind: pipeline.EventAgentDone, Agent: "a", At: at(50)},
-		pipeline.Event{Kind: pipeline.EventStage, Stage: "verify", At: at(50)},
-	))
-
-	b := r.board(at(100))
-	require.Len(t, b.Rows, 2)
-	assert.Equal(t, "0:50", b.Rows[0].Time)
-	assert.InDelta(t, 500, b.Rows[0].Width, 0.1)
-	assert.Equal(t, "M200 3v14", b.Rows[0].Marks)
-	assert.Equal(t, "1:30", b.Rows[1].Time, "a silent running agent keeps getting longer")
-	assert.InDelta(t, 100, b.Rows[1].X, 0.1)
-	assert.InDelta(t, 900, b.Rows[1].Width, 0.1)
-	assert.Equal(t, agentRunning, b.Rows[1].State)
-	assert.Equal(t, "M500 0v20", b.Edges)
-	assert.Equal(t, []stageLabel{{Name: "find", X: "0.0%"}, {Name: "verify", X: "50.0%"}}, b.Stages)
-
-	r.over = true
-	b = r.board(at(100))
-	assert.Equal(t, "0:40", b.Rows[1].Time, "a final round is measured to its newest event")
-	assert.Equal(t, agentStopped, b.Rows[1].State)
-	assert.Equal(t, agentDone, b.Rows[0].State)
-	assert.Equal(t, "90.0%", b.Stages[1].X, "a label at the edge moves left to fit")
-	assert.Equal(t, "0:50", clock(r.elapsed(at(100))))
-
-	assert.Empty(t, (&run{}).board(at(0)).Rows)
+func TestRun_note(t *testing.T) {
+	say := func(sec int, kind pipeline.EventKind, text string) pipeline.Event {
+		return pipeline.Event{Kind: kind, Agent: "bugs", Text: text, At: start.Add(time.Duration(sec) * time.Second)}
+	}
+	type said struct {
+		text  string
+		calls []string
+	}
+	tests := []struct {
+		name string
+		evs  []pipeline.Event
+		past []said
+		open *said
+	}{
+		{name: "calls go under what was said before them", evs: []pipeline.Event{say(0, pipeline.EventAgentStarted, ""),
+			say(1, pipeline.EventAgentActivity, "reading"), say(2, pipeline.EventAgentProgress, "Bash ls"),
+			say(3, pipeline.EventAgentProgress, "Read a.go"), say(4, pipeline.EventAgentActivity, "checking")},
+			past: []said{{text: "reading", calls: []string{"Bash ls", "Read a.go"}}}, open: &said{text: "checking"}},
+		{name: "calls before anything was said", evs: []pipeline.Event{say(0, pipeline.EventAgentStarted, ""),
+			say(1, pipeline.EventAgentProgress, "Bash ls")}, open: &said{text: "Started", calls: []string{"Bash ls"}}},
+		{name: "what the process reports about itself is no call", evs: []pipeline.Event{say(0, pipeline.EventAgentActivity, "reading"),
+			say(1, pipeline.EventAgentProgress, "answering"), say(2, pipeline.EventAgentProgress, "exit 0"),
+			say(3, pipeline.EventAgentProgress, "exit -1"), say(4, pipeline.EventAgentProgress, ""),
+			say(5, pipeline.EventAgentProgress, "exit 0 | cat")},
+			open: &said{text: "reading", calls: []string{"exit 0 | cat"}}},
+		{name: "the end closes the note", evs: []pipeline.Event{say(0, pipeline.EventAgentActivity, "reading"),
+			say(1, pipeline.EventAgentDone, "2 findings")}, past: []said{{text: "reading"}}},
+		{name: "a retry stays in the history", evs: []pipeline.Event{say(0, pipeline.EventAgentActivity, "reading"),
+			say(1, pipeline.EventAgentRetried, "stalled"), say(2, pipeline.EventRateLimit, "wait"), say(3, pipeline.EventAgentProgress, "Bash ls")},
+			past: []said{{text: "reading"}, {text: "Retrying: stalled"}, {text: "Rate limited: wait"}},
+			open: &said{text: "Working again", calls: []string{"Bash ls"}}},
+		{name: "dropped findings outlive the end", evs: []pipeline.Event{say(0, pipeline.EventDropped, "dropped 1"),
+			say(0, pipeline.EventAgentDone, "2 findings")}, past: []said{{text: "dropped 1"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := &run{}
+			r.feed(lines(t, tt.evs...))
+			require.Len(t, r.agents, 1)
+			past := make([]said, 0, len(r.past))
+			ids := map[int]bool{}
+			for _, n := range r.past {
+				past = append(past, said{text: n.Text, calls: n.Calls})
+				ids[n.ID] = true
+			}
+			assert.Equal(t, append([]said{}, tt.past...), past)
+			assert.Len(t, ids, len(r.past))
+			if tt.open == nil {
+				assert.Nil(t, r.agents[0].open)
+				return
+			}
+			require.NotNil(t, r.agents[0].open)
+			open := said{text: r.agents[0].open.Text, calls: r.agents[0].open.Calls}
+			assert.Equal(t, *tt.open, open)
+		})
+	}
 }
 
 func lines(t *testing.T, evs ...pipeline.Event) []byte {
