@@ -1417,10 +1417,20 @@ receives, including what counts as critical, major and minor here.</pre>
 
         <h2 id="web">revmux web <a class="anchor" href="#web">#</a></h2>
         <p>
-          <code>revmux web --task &lt;id&gt; --run &lt;name&gt;</code> shows one round as a web page: every agent
-          with what it is doing, the log, the round's inputs, and the findings once the report is in. It is for
+          <code>revmux web --task &lt;id&gt; --run &lt;name&gt;</code> shows one round as a web page. It is for
           a review running in the background, where there is no terminal to draw the TUI in, and it opens a
           finished round just as well.
+        </p>
+        <p>
+          While the review runs, each agent has a column with what it is doing on top and what it did before
+          below. Click a number of commands to see them. A column says so when its agent is quiet, retrying,
+          rate limited or failed. The steps in the header, Find, Merge and Verify, choose whose columns you see,
+          and "Raised so far" lists the findings before they are checked.
+        </p>
+        <p>
+          Once the report is in, the findings are a list beside the one you read. <kbd>j</kbd>, <kbd>k</kbd> and
+          the arrow keys move through it, and the squares show which agents raised each one. The log and the
+          round's inputs have tabs of their own.
         </p>
         <pre class="code"><span class="c-amber">$</span> revmux web --task pr-123 --run 01-initial
 {
@@ -1429,8 +1439,9 @@ receives, including what counts as critical, major and minor here.</pre>
         <p>
           The command prints the address and keeps serving, so run it in the background. It is a process of its
           own: start it before, during or after the review, and stopping it never touches the review. An open
-          page updates every second while the review runs and moves to the findings when they arrive, unless you
-          have picked another tab. Opened inside agterm it takes the terminal's theme colors; any other browser
+          page updates every second while the review runs. The columns follow it from step to step unless you have
+          picked a step. When the report arrives, a page on which you picked nothing moves to the findings, and so
+          does "Raised so far"; any other tab or step you picked stays. Opened inside agterm it takes the terminal's theme colors; any other browser
           shows it dark.
         </p>
         <p>

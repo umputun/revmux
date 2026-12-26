@@ -1,23 +1,22 @@
-{{define "top" -}}
-<header id="top" class="top"{{if .Swap}} hx-swap-oob="true"{{end}}>
-<h1>{{.Task}} <span>{{.Run}}</span></h1>
-<dl>
-{{if .Profile}}<div><dt>Profile</dt><dd>{{.Profile}}</dd></div>{{end}}
-{{if ne .State "pending"}}<div><dt>Elapsed</dt><dd>{{.Elapsed}}</dd></div>{{end}}
-{{if .Severities}}<div><dt>Findings</dt><dd>{{range .Severities}}<em class="sev {{.Name}}">{{.Count}} {{or .Name "unlabeled"}}</em> {{end}}{{if eq .State "active"}}so far{{else if or (ne .State "reported") .ReportErr}}raised{{end}}</dd></div>
-{{else if and (eq .State "reported") (not .ReportErr)}}<div><dt>Findings</dt><dd>none</dd></div>{{end}}
-</dl>
-<p class="state {{.State}}"><span>{{if eq .State "pending"}}Waiting{{else if eq .State "active"}}Reviewing{{with .Stage}}: {{.}}{{end}}{{else if eq .State "reported"}}Finished{{else}}Ended without a report{{end}}</span></p>
-{{range .Errors}}<p class="error">{{.}}</p>{{end}}
-</header>
+{{define "mark" -}}
+<svg class="mark {{.}}" viewBox="0 0 16 16" role="img" aria-label="{{.}}">
+{{- if eq . "running"}}<circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5"/>
+{{- else if eq . "done"}}<path d="M3.5 8.5l3 3 6-7"/>
+{{- else if eq . "waiting"}}<circle cx="8" cy="8" r="4.5"/>
+{{- else if or (eq . "retrying") (eq . "limited")}}<path d="M8 3v6M8 12.4v.1"/>
+{{- else}}<path d="M4 4l8 8M12 4l-8 8"/>{{end}}</svg>
 {{- end}}
 
-{{define "board" -}}
-<div id="board"{{if .Swap}} hx-swap-oob="true"{{end}}>
-{{with .Board}}{{if .Rows}}
-<div class="row head"><span>Agent</span><span>State</span><span class="num">Time</span><svg class="axis" aria-hidden="true">{{range .Stages}}<text x="{{.X}}" y="14">{{.Name}}</text>{{end}}</svg><span class="last">Last activity</span></div>
-{{$edges := .Edges}}{{range $i, $row := .Rows}}<a id="agent-{{$i}}" class="row" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}><b class="{{.Class}}">{{.Name}}</b><span class="{{.State}}">{{.State}}</span><span class="num">{{.Time}}</span><svg class="track {{.Class}}" viewBox="0 0 1000 20" preserveAspectRatio="none" aria-hidden="true"><path class="edge" d="{{$edges}}"/>{{if .Width}}<rect x="{{.X}}" y="3" width="{{.Width}}" height="14"/><path class="mark" d="{{.Marks}}"/>{{end}}</svg><span class="last">{{if .Tool}}{{.Last}}{{else}}{{inline .Last}}{{end}}</span></a>
-{{end}}{{end}}{{end}}</div>
+{{define "top" -}}
+<header id="top" class="top"{{if .Swap}} hx-swap-oob="true"{{end}}>
+<h1>{{.Task}} <span>{{.Run}}</span>{{if .Profile}} <small>{{.Profile}}</small>{{end}}</h1>
+{{if .Steps}}<ol class="steps">
+{{range .Steps}}<li class="{{.State}}">{{if .URL}}<a id="step-{{.Name}}" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{else}}<div>{{end}}{{template "mark" .State}}<b>{{.Title}}</b>{{if .Figure}}<span>{{.Figure}}</span>{{end}}{{if .Failed}}<em>{{.Failed}} failed</em>{{end}}{{if .Time}}<time>{{.Time}}</time>{{end}}{{if .URL}}</a>{{else}}</div>{{end}}</li>
+{{end}}</ol>{{end}}
+<div class="status">{{if .Severities}}<p class="counts">{{range .Severities}}<em class="sev {{.Name}}">{{.Count}} {{or .Name "unlabeled"}}</em> {{end}}{{if eq .State "active"}}so far{{else if or .ReportErr (eq .State "incomplete")}}raised{{end}}</p>{{end}}
+<p class="state {{.State}}">{{if eq .State "pending"}}Waiting for the review{{else if eq .State "active"}}Reviewing for {{.Elapsed}}{{else if eq .State "reported"}}Finished in {{.Elapsed}}{{else}}Ended without a report{{end}}</p></div>
+{{range .Errors}}<p class="error">{{.}}</p>{{end}}
+</header>
 {{- end}}
 
 {{define "tabs" -}}
@@ -26,11 +25,47 @@
 {{end}}</nav>
 {{- end}}
 
+{{define "lane" -}}
+<section class="lane">
+<header id="{{.ID}}-head">{{template "lane-head" .}}</header>
+<div class="body" tabindex="0">
+<div id="{{.ID}}-now" class="now">{{template "lane-now" .}}</div>
+<ol id="{{.ID}}-past" class="past">{{template "notes" .Past}}</ol>
+</div>
+</section>
+{{end}}
+
+{{define "lane-head"}}{{template "mark" .State}}<h2><i class="dot {{.Class}}"></i>{{.Name}}</h2><time>{{.Time}}</time>{{if .Runner}}<p>{{.Runner}}</p>{{end}}{{end}}
+
+{{define "lane-now" -}}
+<p class="say {{.State}}">{{inline .Now}}</p>
+{{if .Aside}}<p class="aside {{.State}}">{{.Aside}}</p>{{end}}
+{{with .Open}}{{if .Calls}}<details id="calls-{{.ID}}"><summary id="calls-{{.ID}}-open">{{template "count" .Calls}}</summary>{{template "calls" .Calls}}</details>{{end}}{{end}}
+{{if .Raised}}<ul class="raised">{{range .Raised}}<li><em class="sev {{.Severity}}">{{.Severity.Heading}}</em><p>{{inline .Title}}</p></li>
+{{end}}</ul>{{end}}
+{{- end}}
+
+{{define "count"}}{{len .}} {{if eq (len .) 1}}command{{else}}commands{{end}}{{end}}
+
+{{define "calls"}}<pre>{{range .}}{{.}}
+{{end}}</pre>{{end}}
+
+{{define "notes"}}{{range .}}<li>{{if .Calls}}<details id="calls-{{.ID}}"><summary id="calls-{{.ID}}-open"><time>{{stamp .At}}</time><span>{{template "count" .Calls}}</span><p>{{inline .Text}}</p></summary>{{template "calls" .Calls}}</details>{{else}}<time>{{stamp .At}}</time><p>{{inline .Text}}</p>{{end}}</li>
+{{end}}{{end}}
+
+{{define "raised" -}}
+<div id="raised" class="early"{{if .Swap}} hx-swap-oob="true"{{end}}>
+<p>{{.Ahead}}</p>
+{{if .Raised}}<ul>{{range .Raised}}<li><em class="sev {{.Severity}}">{{.Severity.Heading}}</em><p>{{inline .Title}}</p><small>{{range .Sources}}<span><i class="dot {{.Class}}"></i>{{.Name}}</span> {{end}}<code>{{.Location}}</code></small></li>
+{{end}}</ul>{{end}}
+</div>
+{{- end}}
+
 {{define "entries" -}}
 {{range .Entries}}{{if .Launch}}<li class="launch"><time>{{stamp .At}}</time><pre>{{range .Launch}}{{range .}}{{.}}
 {{end}}{{end}}</pre></li>
 {{else if eq .Kind "stage"}}<li class="stage"><time>{{stamp .At}}</time><span>{{inline .Text}}</span></li>
-{{else}}<li><time>{{stamp .At}}</time><b class="{{.Class}}">{{.Agent}}</b><span class="{{.Kind}}">{{if eq .Kind "tool"}}{{.Text}}{{else}}{{inline .Text}}{{end}}</span></li>
+{{else}}<li><time>{{stamp .At}}</time><b>{{if .Agent}}<i class="dot {{.Class}}"></i>{{.Agent}}{{end}}</b><span class="{{.Kind}}">{{if eq .Kind "tool"}}{{.Text}}{{else}}{{inline .Text}}{{end}}</span></li>
 {{end}}{{end}}
 {{- end}}
 
@@ -41,25 +76,27 @@
 {{define "findings" -}}
 {{if .ReportErr}}<p class="notice">{{.ReportErr}}</p>
 {{else}}{{range .Degraded}}<p class="notice">{{.}} did not report, so this review is missing its findings.</p>
-{{end}}{{if .Groups}}<div class="report">
-<nav class="index">{{range .Groups}}<h2 class="sev {{.Severity}}">{{.Severity.Heading}} <i>{{len .Items}}</i></h2>
-{{range .Items}}<a href="#{{.ID}}">{{inline .Title}}</a>
-{{end}}{{end}}</nav>
-<section>{{range .Groups}}{{$sev := .Severity}}{{range .Items}}<article id="{{.ID}}">
-<h3>{{inline .Title}}</h3>
-<p class="place"><em class="sev {{$sev}}">{{$sev.Heading}}</em> <code>{{.Location}}</code></p>
-{{.Body}}
-{{if .Fix}}<div class="fix"><h4>Fix</h4>{{.Fix}}</div>{{end}}
-{{if .Reason}}<div class="reason"><h4>Verifier</h4>{{.Reason}}</div>{{end}}
-<dl><div><dt>Raised by</dt><dd>{{range $i, $s := .Sources}}{{if $i}}, {{end}}<b class="{{$s.Class}}">{{$s.Name}}</b>{{end}}</dd></div><div><dt>Confidence</dt><dd>{{.Confidence}}</dd></div>{{if .Verdict}}<div><dt>Verdict</dt><dd>{{.Verdict}}</dd></div>{{end}}</dl>
+{{end}}{{if .Items}}<div class="report">
+<nav class="rows" aria-label="Findings">
+<div class="row head"><span>Severity</span><span>Finding</span><span>Where</span><span>Raised by</span><span>Confidence</span></div>
+{{range .Items}}<a class="row" href="#{{.ID}}"><em class="sev {{.Severity}}">{{.Severity.Heading}}</em><span>{{inline .Title}}</span><code>{{.Place}}</code><span class="votes">{{range .Votes}}<i class="dot {{if .Raised}}{{.Class}}{{else}}off{{end}}" title="{{.Name}}{{if not .Raised}} did not raise it{{end}}"></i>{{end}}</span><span>{{.Confidence}}</span></a>
+{{end}}</nav>
+<section class="reader" tabindex="0">{{range .Items}}<article id="{{.ID}}">
+<p class="facts"><em class="sev {{.Severity}}">{{.Severity.Heading}}</em>{{if .Verdict}} <span>{{.Verdict}}</span>{{end}} <span>confidence {{.Confidence}}</span></p>
+<h2>{{inline .Title}}</h2>
+<p class="place"><code>{{.Location}}</code> <button type="button" data-copy="{{.Location}}">Copy path</button></p>
+<div class="prose">{{.Body}}</div>
+{{if .Fix}}<div class="fix"><h3>Suggested fix</h3><div class="prose">{{.Fix}}</div></div>{{end}}
+{{if .Reason}}<div class="reason"><h3>What the verifier checked</h3><div class="prose">{{.Reason}}</div></div>{{end}}
+{{if .Sources}}<p class="by">Raised by {{range .Sources}}<span><i class="dot {{.Class}}"></i>{{.Name}}</span> {{end}}</p>{{end}}
 </article>
-{{end}}{{end}}</section>
+{{end}}</section>
 </div>
 {{else}}<p class="notice">No findings.</p>{{end}}{{end}}
 {{- end}}
 
 {{define "document" -}}
-<div class="document"><p class="path">{{.Path}}</p>
-{{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}
+<div class="document prose"><p class="path">{{.Path}}</p>
+{{if .Notice}}<p class="missing">{{.Notice}}</p>{{end}}
 {{if .HTML}}{{.HTML}}{{else if .Text}}<pre>{{.Text}}</pre>{{end}}</div>
 {{- end}}
