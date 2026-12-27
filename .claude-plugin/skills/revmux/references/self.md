@@ -52,10 +52,11 @@ user layer's file when it has one, the embedded one when not — and edit the co
 
 ```bash
 f=lenses/adversarial.md   # the file the change edits
+u="<paths.config_dir from Step S1's /tmp/revmux-config.json>"   # the user layer; --config-dir moves it
 if [ ! -e ".revmux/$f" ]; then
   mkdir -p ".revmux/$(dirname "$f")"
-  if [ -e "$HOME/.config/revmux/$f" ]; then
-    cp "$HOME/.config/revmux/$f" ".revmux/$f"
+  if [ -e "$u/$f" ]; then
+    cp "$u/$f" ".revmux/$f"
   else
     d=$(mktemp -d /tmp/revmux-defaults.XXXXXX) && revmux --dump-defaults "$d" && cp "$d/$f" ".revmux/$f"
   fi
