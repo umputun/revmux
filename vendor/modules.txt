@@ -23,7 +23,7 @@ github.com/aymanbagabas/go-osc52/v2
 ## explicit
 github.com/aymerick/douceur/css
 github.com/aymerick/douceur/parser
-# github.com/bits-and-blooms/bitset v1.24.6
+# github.com/bits-and-blooms/bitset v1.30.1
 ## explicit; go 1.16
 github.com/bits-and-blooms/bitset
 # github.com/charmbracelet/bubbles v1.0.1
@@ -41,8 +41,8 @@ github.com/charmbracelet/lipgloss
 # github.com/charmbracelet/ultraviolet v0.0.0-20260811164956-006e29f97886
 ## explicit; go 1.25.0
 github.com/charmbracelet/ultraviolet
-# github.com/charmbracelet/x/ansi v0.12.1
-## explicit; go 1.24.2
+# github.com/charmbracelet/x/ansi v0.12.2
+## explicit; go 1.26.0
 github.com/charmbracelet/x/ansi
 github.com/charmbracelet/x/ansi/kitty
 github.com/charmbracelet/x/ansi/parser
@@ -85,7 +85,7 @@ github.com/gorilla/css/scanner
 # github.com/jessevdk/go-flags v1.6.1
 ## explicit; go 1.20
 github.com/jessevdk/go-flags
-# github.com/lucasb-eyer/go-colorful v1.4.1
+# github.com/lucasb-eyer/go-colorful v1.5.0
 ## explicit; go 1.12
 github.com/lucasb-eyer/go-colorful
 # github.com/mattn/go-isatty v0.0.24
@@ -94,7 +94,7 @@ github.com/mattn/go-isatty
 # github.com/mattn/go-localereader v0.0.1
 ## explicit
 github.com/mattn/go-localereader
-# github.com/mattn/go-runewidth v0.0.27
+# github.com/mattn/go-runewidth v0.0.34
 ## explicit; go 1.23
 github.com/mattn/go-runewidth
 # github.com/microcosm-cc/bluemonday v1.0.27
