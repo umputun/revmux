@@ -28,6 +28,10 @@ const thinGroup = 2
 // becomes a filename under prompts/stages/.
 const labelDirs = 3
 
+// labelMax caps the spelled-out part of a label in bytes: a filesystem allows 255 for one name, and
+// the prefix, the "+N-more" count, a collision number and the extension have to fit beside it.
+const labelMax = 200
+
 // labelUnsafe is everything a group label may not carry. Separators collapse to a dash rather than
 // being dropped, so app/executor and appexecutor cannot label the same.
 var labelUnsafe = regexp.MustCompile(`[^a-zA-Z0-9_.-]+`)
@@ -482,7 +486,11 @@ func (g verifyGroup) label() string {
 	for _, d := range named {
 		parts = append(parts, g.slug(d))
 	}
-	return strings.Join(parts, "+") + suffix
+	out := strings.Join(parts, "+")
+	if len(out) > labelMax {
+		out = strings.TrimRight(out[:labelMax], "-.+") // a slug is ASCII, so the cut never splits a rune
+	}
+	return out + suffix
 }
 
 func (g verifyGroup) slug(key string) string {
