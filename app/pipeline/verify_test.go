@@ -210,6 +210,13 @@ func TestVerifier_name(t *testing.T) {
 		}
 		assert.Len(t, seen, len(groups))
 	})
+
+	t.Run("labels cut to the same text get separate filenames", func(t *testing.T) {
+		long := strings.Repeat("d", 300)
+		groups := []verifyGroup{{dirs: []string{long + "/a"}}, {dirs: []string{long + "/b"}}}
+		v.name(groups)
+		assert.NotEqual(t, v.promptName(groups[0]), v.promptName(groups[1]))
+	})
 }
 
 func TestVerifyGroup_label(t *testing.T) {
@@ -227,6 +234,10 @@ func TestVerifyGroup_label(t *testing.T) {
 		{"escape attempt", []string{"../etc"}, "etc"},
 		{"spaces and separators", []string{"some dir/sub"}, "some-dir-sub"},
 		{"more directories than the label spells out", []string{"a", "b", "c", "d", "e"}, "a+b+c+2-more"},
+		{"long directory is cut", []string{strings.Repeat("d", 300)}, strings.Repeat("d", 200)},
+		{"cut keeps the count", []string{strings.Repeat("d", 100), strings.Repeat("e", 100), "f", "g", "h"},
+			strings.Repeat("d", 100) + "+" + strings.Repeat("e", 99) + "+2-more"},
+		{"cut drops a trailing separator", []string{strings.Repeat("d", 199), "e"}, strings.Repeat("d", 199)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
