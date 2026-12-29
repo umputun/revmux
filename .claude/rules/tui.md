@@ -234,8 +234,10 @@ cover both.
   unnamed. Below that width the clip backstop cuts from the right and takes the focused name with
   everything else — collapsing is what keeps that rare, not a guarantee it never happens.
   A verify group is named for what it covers rather than for its position — `verify ui`, not
-  `verify 3` — since a row has one column and "ui" tells a reader more than a number does. The label
-  spelling out every directory stays as the archived prompt's filename, where the space exists.
+  `verify 3` — since a row has one column and "ui" tells a reader more than a number does.
+  The archived prompt's filename uses a label that spells out up to three directories or source agent names.
+  The spelled-out part is capped at 200 bytes before suffixes.
+  The group's started event lists every key.
 - **The header degrades rather than being clipped, longest part first.** `statusTable` clips it, and
   the completion notice is the rightmost thing on the line — so the severity breakdown, the longest
   thing on it, would push "complete, closing in 5s" off the edge exactly when it matters. It gives up
