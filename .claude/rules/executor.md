@@ -319,19 +319,24 @@ Codex is a peer executor, not a special case in the pipeline — but the executo
   that the records eventually arrive races the test's own write against the tail's first glob, and a
   single-glob tail passes whenever the write wins — which is most of the time. That test was written
   that way first and let the reverted code through.
-- **Take reasoning from `response_item`/`reasoning` only.**
-  Codex writes an `event_msg`/`agent_reasoning` record for the same step as well, so handling both reports
-  every step twice. Only the first line of a summary is used: some versions append a whole paragraph after
+- **Take reasoning and messages from `response_item` only.**
+  Codex writes an `event_msg` record for the same step as well, so handling both reports every step twice.
+  Of the assistant's messages only `phase: commentary` is shown: `final_answer` is the JSON that stdout delivers.
+  Only the first line of a summary is used: some versions append a whole paragraph after
   the bold title, and forwarding it reintroduces the flood the rollout is read to avoid.
 - **A shell tool call whose command cannot be recovered is dropped, not reported by name.**
-  `exec`, `exec_command` and `shell` carry the command in the payload, so the name on its own says only
-  that codex called a tool. Most calls yield a command — `arguments` carries `cmd`, or `cmdPattern`
-  matches each one out of a `custom_tool_call`'s snippet, one event per command — but codex composes
-  some multi-command snippets as a JS array with no `cmd` key at all, and those left a bare `exec` in the activity column for minutes.
+  `exec`, `exec_command` and `shell` say on their own only that codex called a tool.
+  `arguments` carries `cmd`, or `cmdPattern` matches each one out of a `custom_tool_call`'s snippet, one event per command.
+  The pattern takes a string only when it is the whole value, because `cmd: "git diff " + sha` is not the command that runs.
+  Most snippets of a current codex have no such string, since they go through a helper codex stored earlier in the session.
   Every other tool keeps the name fallback: `apply_patch` and `update_plan` name what the agent is doing.
-  Dropping is safe because liveness never rode on these events — the tail touches the idle timer whenever
-  the file advances, never from the sink, and a codex leader releases the stagger gate on its first raw
-  stdout write.
+  Dropping is safe because liveness never rode on these events: the tail touches the idle timer whenever the file advances, never from the sink.
+- **`event_msg`/`item_completed` with a `CommandExecution` item carries the command as it ran.**
+  Codex 0.180 writes one for every shell command, and a version that writes none still shows what its calls spell out.
+  It comes when the command ends, so a command read from its call is reported at once and `rolloutLog.started` keeps its completion from being reported again.
+  That compares the text, which is why `rolloutCmds` decodes the snippet's escapes.
+  The counts are cleared at the call's output, or a command the call never ran would hide a later one with the same text.
+  `aggregated_output` is never read: the event stream is archived, and a command's output is not progress.
 - **Codex has no `--json-schema`.**
   The executor appends its own "return only JSON matching this shape" contract to the composed prompt,
   rendering `Request.Schema` inline. That field is set for **every** executor and carries the running

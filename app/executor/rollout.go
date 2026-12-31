@@ -37,20 +37,28 @@ type rolloutPayload struct {
 	Summary   []struct {
 		Text string `json:"text"`
 	} `json:"summary"`
+	Role    string `json:"role"`
+	Phase   string `json:"phase"` // message: commentary while it works, final_answer for the answer
+	Content []struct {
+		Text string `json:"text"`
+	} `json:"content"`
+	Item struct {
+		Type    string   `json:"type"`
+		Command []string `json:"command"` // argv, usually a shell with the script as its last element
+	} `json:"item"`
 }
 
 // cmdPattern digs the command out of a custom_tool_call's input, which is a JavaScript snippet rather
 // than JSON — codex writes `tools.exec_command({cmd:"..."})` there instead of arguments.
-var cmdPattern = regexp.MustCompile(`"?\bcmd"?\s*:\s*"((?:[^"\\]|\\.)*)"`)
+var cmdPattern = regexp.MustCompile(`"?\bcmd"?\s*:\s*"((?:[^"\\]|\\.)*)"\s*[,})]`)
 
 // sandboxRefusal is what macOS prints in place of a command's output when codex's sandbox cannot start it,
 // which happens when codex already runs inside another sandbox.
 const sandboxRefusal = "sandbox-exec: sandbox_apply: Operation not permitted"
 
 // execTools run a shell command and carry it in the payload, so the name alone reports nothing a reader
-// can act on. A call under one of these whose command cannot be recovered is dropped: codex composes some
-// multi-command snippets as a JS array with no `cmd` key, and those left a bare "exec" in the activity
-// column for minutes. Every other tool keeps the name fallback. Liveness does not ride on this.
+// can act on. A call under one of these whose snippet has no whole command in it is dropped, since its
+// commands are reported as they complete. Every other tool keeps the name fallback.
 var execTools = map[string]struct{}{"exec": {}, "exec_command": {}, "shell": {}}
 
 // sessionID pulls the session id out of one stderr line, or "" when the line is not the banner.
@@ -103,10 +111,8 @@ func (c *Codex) codexHome() string {
 // Blocks until ctx is done, so the caller runs it in its own goroutine and cancels it once the process
 // has exited AND flushed its last record.
 func (c *Codex) tailRollout(ctx context.Context, sessionID string, sink EventSink, touch func()) {
-	var (
-		path   string
-		offset int64
-	)
+	var path string
+	log := newRolloutLog(c)
 	for {
 		if path == "" {
 			path = c.rolloutPath(sessionID)
@@ -118,7 +124,7 @@ func (c *Codex) tailRollout(ctx context.Context, sessionID string, sink EventSin
 				// one last look, for the same reason the read below takes one: a short run can create
 				// the rollout and be over inside a single interval
 				if path = c.rolloutPath(sessionID); path != "" {
-					c.readRollout(path, 0, sink)
+					log.read(path, sink)
 				}
 				return
 			case <-time.After(rolloutPollInterval):
@@ -129,60 +135,69 @@ func (c *Codex) tailRollout(ctx context.Context, sessionID string, sink EventSin
 		// liveness is the file advancing, not a record that happens to render: touching from the sink
 		// ties the watchdog to the display filter, and several record kinds move the file without
 		// producing an event at all
-		next := c.readRollout(path, offset, sink)
-		if next != offset && touch != nil {
+		before := log.offset
+		log.read(path, sink)
+		if log.offset != before && touch != nil {
 			touch()
 		}
-		offset = next
 
 		select {
 		case <-ctx.Done():
 			// one last pass so the final records are not lost. It emits but does not touch, and it does
 			// not have to: the caller withdraws the touch before canceling, because the pass at the top
 			// of this loop has the same window and a comment here would cover neither.
-			c.readRollout(path, offset, sink)
+			log.read(path, sink)
 			return
 		case <-time.After(rolloutPollInterval):
 		}
 	}
 }
 
-// readRollout consumes whatever has been appended since offset and returns the new offset. A partial
-// last line is left for the next pass rather than parsed half-written.
-func (c *Codex) readRollout(path string, offset int64, sink EventSink) int64 {
+// rolloutLog reads one session's rollout across passes.
+type rolloutLog struct {
+	codex  *Codex
+	offset int64
+	// started counts the commands reported when their call was read. Codex records a command again when it
+	// completes, and only there when the call's snippet does not spell it out.
+	started map[string]int
+}
+
+func newRolloutLog(c *Codex) *rolloutLog {
+	return &rolloutLog{codex: c, started: map[string]int{}}
+}
+
+// read consumes whatever has been appended since the last pass. A partial last line is left for the next
+// pass rather than parsed half-written.
+func (l *rolloutLog) read(path string, sink EventSink) {
 	f, err := os.Open(path) //nolint:gosec // path comes from a glob under the user's own codex home
 	if err != nil {
-		return offset
+		return
 	}
 	defer func() { _ = f.Close() }() // read-only, nothing to salvage from a failed close
 
-	if _, err = f.Seek(offset, 0); err != nil {
-		return offset
+	if _, err = f.Seek(l.offset, 0); err != nil {
+		return
 	}
 
 	// ReadBytes rather than a Scanner, and that is the whole point of this loop: a Scanner cannot say
 	// whether its token ended with the delimiter, so counting len+1 charges a byte that does not exist
 	// yet for a partial final record — losing that record and skipping the completed one when it lands
 	r := bufio.NewReader(f)
-	var read int64
 	for {
 		line, err := r.ReadBytes('\n')
 		if err != nil {
-			break // a partial trailing line: not counted, not parsed, retried whole on the next pass
+			return // a partial trailing line: not counted, not parsed, retried whole on the next pass
 		}
-		read += int64(len(line))
-		for _, ev := range c.rolloutLine(line) {
-			c.emit(sink, ev)
+		l.offset += int64(len(line))
+		for _, ev := range l.events(line) {
+			l.codex.emit(sink, ev)
 		}
 	}
-	return offset + read
 }
 
-// rolloutLine turns one rollout record into events, or none when it carries nothing worth showing. Only a
-// batch, which codex composes as one tool call running several commands, yields more than one.
-// Reasoning summaries are activity — codex titles each step, the closest thing it has to the prose
-// claude streams — and tool calls are progress, matching claude, so one throttle governs both.
-func (c *Codex) rolloutLine(line []byte) []Event {
+// events turns one rollout record into events. Commentary and reasoning titles are activity and commands
+// are progress, as for claude, so one throttle governs both.
+func (l *rolloutLog) events(line []byte) []Event {
 	var ev rolloutEvent
 	if err := json.Unmarshal(line, &ev); err != nil {
 		return nil
@@ -192,33 +207,77 @@ func (c *Codex) rolloutLine(line []byte) []Event {
 		return nil
 	}
 
-	switch {
-	// only response_item/reasoning, never event_msg/agent_reasoning. Codex writes BOTH for every
-	// reasoning step — the capture this was built from held eight of each — so handling the two would
-	// report every step twice, which is exactly what it did before this case was narrowed.
-	case ev.Type == "response_item" && p.Type == "reasoning":
+	// reasoning and messages come from response_item only: codex writes an event_msg for the same step as
+	// well, and handling both would report it twice
+	switch ev.Type + "/" + p.Type {
+	case "response_item/reasoning":
 		for _, s := range p.Summary {
-			if text := c.rolloutTitle(s.Text); text != "" {
+			if text := l.codex.rolloutTitle(s.Text); text != "" {
 				return []Event{{Kind: EventActivity, Text: text}}
 			}
 		}
-	case ev.Type == "response_item" && (p.Type == "function_call" || p.Type == "custom_tool_call"):
-		if p.Name == "" {
-			return nil
+	case "response_item/message":
+		return l.said(p)
+	case "response_item/function_call", "response_item/custom_tool_call":
+		return l.called(p)
+	case "response_item/function_call_output", "response_item/custom_tool_call_output":
+		// a command completes before its call's output, so one still counted here never ran
+		clear(l.started)
+	case "event_msg/item_completed":
+		if p.Item.Type == "CommandExecution" {
+			return l.completed(p.Item.Command)
 		}
-		if cmds := c.rolloutCmds(p); len(cmds) > 0 {
-			evs := make([]Event, 0, len(cmds))
-			for _, cmd := range cmds {
-				evs = append(evs, Event{Kind: EventProgress, Text: cmd})
-			}
-			return evs
-		}
-		if _, shell := execTools[p.Name]; shell {
-			return nil
-		}
-		return []Event{{Kind: EventProgress, Text: p.Name}}
 	}
 	return nil
+}
+
+func (l *rolloutLog) said(p rolloutPayload) []Event {
+	if p.Role != "assistant" || p.Phase != "commentary" {
+		return nil
+	}
+	parts := make([]string, 0, len(p.Content))
+	for _, part := range p.Content {
+		parts = append(parts, part.Text)
+	}
+	text := l.codex.shorten(strings.Join(parts, " "))
+	if text == "" {
+		return nil
+	}
+	return []Event{{Kind: EventActivity, Text: text}}
+}
+
+func (l *rolloutLog) called(p rolloutPayload) []Event {
+	if p.Name == "" {
+		return nil
+	}
+	if cmds := l.codex.rolloutCmds(p); len(cmds) > 0 {
+		evs := make([]Event, 0, len(cmds))
+		for _, cmd := range cmds {
+			l.started[cmd]++
+			evs = append(evs, Event{Kind: EventProgress, Text: cmd})
+		}
+		return evs
+	}
+	if _, shell := execTools[p.Name]; shell {
+		return nil
+	}
+	return []Event{{Kind: EventProgress, Text: p.Name}}
+}
+
+func (l *rolloutLog) completed(argv []string) []Event {
+	script := strings.Join(argv, " ")
+	if len(argv) == 3 && strings.HasSuffix(argv[0], "sh") && (argv[1] == "-c" || argv[1] == "-lc") {
+		script = argv[2]
+	}
+	cmd := l.codex.shorten(script)
+	if cmd == "" {
+		return nil
+	}
+	if l.started[cmd] > 0 {
+		l.started[cmd]--
+		return nil
+	}
+	return []Event{{Kind: EventProgress, Text: cmd}}
 }
 
 // rolloutCmds lists the commands a tool call asks to run. The two record shapes carry them differently: a
@@ -238,7 +297,12 @@ func (c *Codex) rolloutCmds(p rolloutPayload) []string {
 	}
 	var cmds []string
 	for _, m := range cmdPattern.FindAllStringSubmatch(p.Input, -1) {
-		if cmd := c.shorten(m[1]); cmd != "" {
+		text := m[1]
+		var plain string
+		if err := json.Unmarshal([]byte(`"`+text+`"`), &plain); err == nil {
+			text = plain
+		}
+		if cmd := c.shorten(text); cmd != "" {
 			cmds = append(cmds, cmd)
 		}
 	}
