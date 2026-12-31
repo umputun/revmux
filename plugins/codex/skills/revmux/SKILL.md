@@ -240,7 +240,8 @@ over the round's own `events.jsonl`:
 
 ```bash
 tail -n +1 -F <round_dir>/events.jsonl \
-  | grep -E --line-buffered '"kind":"(stage|agent_started|agent_done|agent_retried|agent_degraded|dropped|rate_limit|run_canceled)"'
+  | grep -E --line-buffered '"kind":"(stage|agent_started|agent_done|agent_retried|agent_degraded|dropped|rate_limit|run_canceled)"' \
+  | sed -u 's/,"findings":\[.*\],"at":/,"at":/'
 ```
 
 Use `write_stdin` to read new output with waits no longer than 60 seconds. When the review session exits,

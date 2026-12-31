@@ -290,6 +290,9 @@ second subscriber, and with no bar the renderer reads `Events()` directly.
   The web page is a third place that needs one: it reads `events.jsonl` rather than this channel, in
   `app/web/run.go`.
 - Events carry the agent name so the TUI can route them without inferring anything.
+- A verify group's `agent_started` carries the findings it checks, and its `agent_done` or `agent_degraded` the same
+  ones with their verdicts, rejected ones included. The web page shows each finding's result from them.
+  Whoever prints raw event lines cuts `findings` off, as the skill's progress feed does.
 - Executor activity reaches the channel through a small unexported adapter satisfying `executor.EventSink`.
   Do not make `Pipeline` itself satisfy that interface — it forces an exported method whose only
   purpose is interface satisfaction, and it collides with the pipeline's own emit path.

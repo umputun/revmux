@@ -48,7 +48,8 @@ const (
 // routes on the name rather than inferring an owner from the text.
 //
 // Findings travels on the event because the TUI's combined view has to show findings as they are
-// emitted and no other transport reaches it.
+// emitted and no other transport reaches it. A verify group's started event carries the findings it
+// checks, and its done or degraded event the same ones with their verdicts, rejected ones included.
 type Event struct {
 	Kind     EventKind         `json:"kind"`
 	Agent    string            `json:"agent,omitempty"`

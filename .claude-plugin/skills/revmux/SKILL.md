@@ -232,7 +232,8 @@ completion notification arrives, since `tail -F` never ends by itself:
 
 ```bash
 tail -n +1 -F <round_dir>/events.jsonl \
-  | grep -E --line-buffered '"kind":"(stage|agent_started|agent_done|agent_retried|agent_degraded|dropped|rate_limit|run_canceled)"'
+  | grep -E --line-buffered '"kind":"(stage|agent_started|agent_done|agent_retried|agent_degraded|dropped|rate_limit|run_canceled)"' \
+  | sed -u 's/,"findings":\[.*\],"at":/,"at":/'
 ```
 
 **Speak at most once a minute, and only about what happened.** Fold every event since the last relay into

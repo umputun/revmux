@@ -1,9 +1,7 @@
 {{template "poller" .}}
 {{template "top" .}}
-{{template "tabs" .}}
-{{range $i, $lane := .Lanes}}{{if lt $i $.Drawn}}{{with $lane}}<header id="{{.ID}}-head" hx-swap-oob="true">{{template "lane-head" .}}</header>
-<div id="{{.ID}}-now" class="now" hx-swap-oob="true">{{template "lane-now" .}}</div>
-{{if .Past}}<ol hx-swap-oob="afterbegin:#{{.ID}}-past">{{template "notes" .Past}}</ol>
-{{end}}{{end}}{{else}}<div hx-swap-oob="beforeend:#lanes">{{template "lane" $lane}}</div>
-{{end}}{{end}}{{if eq .Tab "raised"}}{{template "raised" .}}{{end}}
-{{if .Entries}}<ol hx-swap-oob="beforeend:#log">{{template "entries" .}}</ol>{{end}}
+{{if .List}}<div id="list" hx-swap-oob="true">{{template "list" .List}}</div>{{end}}
+{{range .Live}}<div id="{{.ID}}" class="row {{.State}}" hx-swap-oob="true">{{template "row" .}}</div>
+{{end}}{{if .Entries}}<ol hx-swap-oob="afterbegin:#log">{{template "entries" .Entries}}</ol>{{end}}
+{{if .Docs}}<nav id="links" aria-label="What the review was given" hx-swap-oob="true">{{template "links" .Docs}}</nav>
+<div id="docs" hx-swap-oob="true">{{template "docs" .Docs}}</div>{{end}}

@@ -109,13 +109,15 @@ down to the milestones exactly rather than by matching words in prose.
 
 ```bash
 tail -n +1 -F <round_dir>/events.jsonl \
-  | grep -E --line-buffered '"kind":"(stage|agent_started|agent_done|agent_retried|agent_degraded|dropped|rate_limit|run_canceled)"'
+  | grep -E --line-buffered '"kind":"(stage|agent_started|agent_done|agent_retried|agent_degraded|dropped|rate_limit|run_canceled)"' \
+  | sed -u 's/,"findings":\[.*\],"at":/,"at":/'
 ```
 
 Those eight kinds are the whole vocabulary worth passing on — a stage boundary, an agent starting or
 finishing, a retry, a degrade, what synthesis dropped, a rate limit, a canceled run. `agent_activity` and `agent_progress` are the model's own
 prose and tool calls; they arrive continuously, and relaying them turns the feed into a firehose the
-user has to read to find the two lines that mattered.
+user has to read to find the two lines that mattered. The `sed` cuts off the findings themselves, which a
+verify group's start and end and a `dropped` event carry in full.
 
 The stderr log renders the same events for a human, but its agent column is ANSI-painted and its text
 is model prose, so a filter over it matches whatever an agent happened to say. Read the log to
@@ -726,8 +728,9 @@ revmux web --task pr-123 --run 01-initial --tasks-dir /repo/.revmux/tasks
 {"url": "http://127.0.0.1:53127/K7Q2M5XJ4TWN6RBZC3HVDYPA5E/"}
 ```
 
-Shows what each agent is doing, the log, the round's inputs, and the findings once the report is in. An open
-page follows a running review by itself, and a finished round opens the same way.
+Shows what each agent is doing, the findings raised so far, each one's check and its result, and the full log
+beside them. Once the report is in, it comes first, with what the review set aside below it. An open page follows
+a running review by itself, and a finished round opens the same way.
 
 - **It keeps serving after it prints the address**, so run it in the background and read the address from its
   output. It is a process of its own: stopping it never touches the review.
