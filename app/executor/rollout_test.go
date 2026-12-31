@@ -2,6 +2,7 @@ package executor
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"sync"
@@ -52,7 +53,7 @@ func TestCodexStderr_sessionID(t *testing.T) {
 	}
 }
 
-func TestCodex_rolloutLine(t *testing.T) {
+func TestRolloutLog_events(t *testing.T) {
 	c := NewCodex(nil, Opts{})
 	tests := []struct {
 		name, line string
@@ -90,11 +91,41 @@ func TestCodex_rolloutLine(t *testing.T) {
 			line:     `{"type":"response_item","payload":{"type":"function_call","name":"apply_patch"}}`,
 			wantKind: EventProgress, wantText: "apply_patch",
 		},
+		{
+			name: "a commentary message is activity",
+			line: `{"type":"response_item","payload":{"type":"message","role":"assistant","phase":"commentary",` +
+				`"content":[{"type":"output_text","text":"I found a gap in the size check.\nTracing how mail is handled."}]}}`,
+			wantKind: EventActivity, wantText: "I found a gap in the size check. Tracing how mail is handled.",
+		},
+		{
+			name: "a completed command is progress, without the shell that ran it",
+			line: `{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution",` +
+				`"command":["/bin/zsh","-lc","git rev-parse HEAD\ncat goal.md"],"aggregated_output":"abc"}}}`,
+			wantKind: EventProgress, wantText: "git rev-parse HEAD cat goal.md",
+		},
+		{
+			name: "a completed command run without a shell is shown whole",
+			line: `{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution",` +
+				`"command":["git","show","HEAD"]}}}`,
+			wantKind: EventProgress, wantText: "git show HEAD",
+		},
+		{
+			name: "an interpreter's script is shown with the interpreter",
+			line: `{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution",` +
+				`"command":["python3","-c","print(1)"]}}}`,
+			wantKind: EventProgress, wantText: "python3 -c print(1)",
+		},
+		{
+			name: "a program whose name ends like a shell's is shown whole",
+			line: `{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution",` +
+				`"command":["ssh","host","uptime"]}}}`,
+			wantKind: EventProgress, wantText: "ssh host uptime",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, []Event{{Kind: tt.wantKind, Text: tt.wantText}}, c.rolloutLine([]byte(tt.line)))
+			assert.Equal(t, []Event{{Kind: tt.wantKind, Text: tt.wantText}}, newRolloutLog(c).events([]byte(tt.line)))
 		})
 	}
 
@@ -115,21 +146,80 @@ func TestCodex_rolloutLine(t *testing.T) {
 			// codex writes this alongside every response_item/reasoning; handling both reported each
 			// step twice, which is the duplicate this case exists to keep out
 			`{"type":"event_msg","payload":{"type":"agent_reasoning","text":"**Planning**"}}`,
+			`{"type":"response_item","payload":{"type":"message","role":"assistant","phase":"final_answer",` +
+				`"content":[{"type":"output_text","text":"{\"findings\":[]}"}]}}`,
+			`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"review"}]}}`,
+			`{"type":"response_item","payload":{"type":"message","role":"user","phase":"commentary","content":[{"text":"review"}]}}`,
+			`{"type":"response_item","payload":{"type":"message","role":"assistant","phase":"commentary","content":[{"text":" \n "}]}}`,
+			`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","content":[{"type":"Text","text":"hi"}]}}}`,
+			`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution"}}}`,
 			`not json at all`,
 			``,
 		} {
-			assert.Empty(t, c.rolloutLine([]byte(line)), "line %q", line)
+			assert.Empty(t, newRolloutLog(c).events([]byte(line)), "line %q", line)
 		}
 	})
 
 	t.Run("a batch reports every command it carries, in order", func(t *testing.T) {
-		evs := c.rolloutLine([]byte(`{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":` +
+		evs := newRolloutLog(c).events([]byte(`{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":` +
 			`"await Promise.all([tools.exec_command({cmd:\"cat scope.md\"}), tools.exec_command({cmd:\"git diff\"})])"}}`))
 		assert.Equal(t, []Event{{Kind: EventProgress, Text: "cat scope.md"}, {Kind: EventProgress, Text: "git diff"}}, evs)
 	})
 }
 
-func TestCodex_readRollout(t *testing.T) {
+func TestRolloutLog_events_commandOnce(t *testing.T) {
+	call := func(input string) string {
+		data, err := json.Marshal(map[string]any{"type": "response_item", "payload": map[string]any{
+			"type": "custom_tool_call", "name": "exec", "input": input}})
+		require.NoError(t, err)
+		return string(data)
+	}
+	const output = `{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"c1"}}`
+	ran := func(cmd string) string {
+		data, err := json.Marshal(map[string]any{"type": "event_msg", "payload": map[string]any{
+			"type": "item_completed", "item": map[string]any{"type": "CommandExecution", "command": []string{"/bin/zsh", "-lc", cmd}}}})
+		require.NoError(t, err)
+		return string(data)
+	}
+
+	tests := []struct {
+		name  string
+		lines []string
+		want  []string
+	}{
+		{"a command read from its call is not reported again when it completes",
+			[]string{call(`tools.exec_command({cmd:"cat scope.md"})`), ran("cat scope.md")}, []string{"cat scope.md"}},
+		{"escapes in the snippet do not hide that it is the same command",
+			[]string{call(`tools.exec_command({cmd:"rg \"a|b\" .\ngit status"})`), ran("rg \"a|b\" .\ngit status")},
+			[]string{`rg "a|b" . git status`}},
+		{"a command the snippet does not spell out is reported when it completes",
+			[]string{call("await eval(load(\"sh\"))(`git diff`)"), ran("git diff")}, []string{"git diff"}},
+		{"the same command run again is reported again",
+			[]string{call(`tools.exec_command({cmd:"git status"})`), ran("git status"), ran("git status")},
+			[]string{"git status", "git status"}},
+		{"a command the snippet builds from parts is reported once, whole",
+			[]string{call(`tools.exec_command({cmd:"git diff " + sha})`), ran("git diff abc123"), output,
+				call("load(\"sh\")(`git diff`)"), ran("git diff")},
+			[]string{"git diff abc123", "git diff"}},
+		{"a command its call never ran does not hide a later one",
+			[]string{call(`if (x) tools.exec_command({cmd:"git diff"})`), output, call("load(\"sh\")(`git diff`)"), ran("git diff")},
+			[]string{"git diff", "git diff"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newRolloutLog(NewCodex(nil, Opts{}))
+			var got []string
+			for _, line := range tc.lines {
+				for _, ev := range l.events([]byte(line)) {
+					got = append(got, ev.Text)
+				}
+			}
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestRolloutLog_read(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "rollout.jsonl")
 	c := NewCodex(nil, Opts{})
@@ -145,21 +235,26 @@ func TestCodex_readRollout(t *testing.T) {
 
 	sink := &recordSink{}
 	write(t, `{"type":"response_item","payload":{"type":"reasoning","summary":[{"text":"**First step**"}]}}`+"\n")
-	offset := c.readRollout(path, 0, sink)
+	l := newRolloutLog(c)
+	l.read(path, sink)
+	offset := l.offset
 	require.Positive(t, offset)
 	require.Len(t, sink.all(), 1)
 	assert.Equal(t, "First step", sink.all()[0].Text)
 
 	t.Run("a second pass reports only what was appended since", func(t *testing.T) {
 		write(t, `{"type":"response_item","payload":{"type":"reasoning","summary":[{"text":"**Second step**"}]}}`+"\n")
-		next := c.readRollout(path, offset, sink)
-		assert.Greater(t, next, offset)
+		l.read(path, sink)
+		assert.Greater(t, l.offset, offset)
 		require.Len(t, sink.all(), 2, "the first record must not be replayed")
 		assert.Equal(t, "Second step", sink.all()[1].Text)
 	})
 
 	t.Run("a missing file is not a failure, it is just quiet", func(t *testing.T) {
-		assert.Equal(t, int64(7), c.readRollout(filepath.Join(dir, "absent.jsonl"), 7, &recordSink{}))
+		absent := newRolloutLog(c)
+		absent.offset = 7
+		absent.read(filepath.Join(dir, "absent.jsonl"), &recordSink{})
+		assert.Equal(t, int64(7), absent.offset)
 	})
 }
 
@@ -233,7 +328,7 @@ func TestCodex_tailRollout(t *testing.T) {
 	})
 }
 
-func TestCodex_readRollout_partialTrailingLine(t *testing.T) {
+func TestRolloutLog_read_partialTrailingLine(t *testing.T) {
 	// the record codex is midway through writing. Counting it would advance the offset past bytes
 	// that do not exist yet, so the completed record is skipped when it finally lands - and the half
 	// of it that was read fails to parse and is lost. Both halves of that bug are what this pins.
@@ -246,19 +341,20 @@ func TestCodex_readRollout_partialTrailingLine(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(whole+half), 0o600))
 
 	sink := &recordSink{}
-	offset := c.readRollout(path, 0, sink)
+	l := newRolloutLog(c)
+	l.read(path, sink)
 	require.Len(t, sink.all(), 1, "only the complete record is reported")
 	assert.Equal(t, "Done", sink.all()[0].Text)
-	assert.Equal(t, int64(len(whole)), offset, "the offset stops at the last newline, not past the partial line")
+	assert.Equal(t, int64(len(whole)), l.offset, "the offset stops at the last newline, not past the partial line")
 
 	t.Run("the rest of that record is reported once it lands", func(t *testing.T) {
 		rest := `ing","summary":[{"text":"**Finished**"}]}}` + "\n"
 		require.NoError(t, os.WriteFile(path, []byte(whole+half+rest), 0o600))
 
-		next := c.readRollout(path, offset, sink)
+		l.read(path, sink)
 		require.Len(t, sink.all(), 2, "the record completed since the last pass must not be skipped")
 		assert.Equal(t, "Finished", sink.all()[1].Text)
-		assert.Equal(t, int64(len(whole+half+rest)), next)
+		assert.Equal(t, int64(len(whole+half+rest)), l.offset)
 	})
 }
 
@@ -293,7 +389,7 @@ func TestCodex_rolloutCmds_quotedKey(t *testing.T) {
 			[]string{`sed -n '1,240p' scope.md`}},
 		{"unquoted key still works", `exec_command(cmd: "go test ./...")`, []string{"go test ./..."}},
 		{"escaped quotes inside the command survive",
-			`{"cmd":"rg -n \"foo|bar\" ."}`, []string{`rg -n \"foo|bar\" .`}},
+			`{"cmd":"rg -n \"foo|bar\" ."}`, []string{`rg -n "foo|bar" .`}},
 		{"a key merely ending in cmd is not the cmd key", `{"subcmd":"nope"}`, nil},
 		{"no command at all", `{"workdir":"/repo"}`, nil},
 	}

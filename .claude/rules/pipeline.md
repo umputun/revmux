@@ -222,10 +222,10 @@ or after `stagger-delay` if it never does.
 
 The release signal needs an explicit path, or `stagger-delay` silently becomes the only one.
 The leader's `sink` carries a first-activity callback guarded by `sync.Once`, invoked on the first
-`EventActivity` it receives and **before** that event is offered to the lossy channel — watching `Events()`
+`EventActivity` or `EventProgress` it receives and **before** that event is offered to the lossy channel — watching `Events()`
 instead would be wrong twice over, since it drops events and has a single reader already.
-First activity means an assistant turn for claude and the first raw stdout write for codex,
-so a codex leader still releases the rest without waiting out the full delay.
+That means an assistant turn for claude, and for codex the first shown rollout record or the first raw stdout
+write, whichever arrives first, so a codex leader still releases the rest without waiting out the full delay.
 
 **It must be model output alone — `EventActivity` or `EventProgress` — never any event the sink happens
 to receive.** Both of those mean the process produced an assistant turn: prose in one case, a tool call
