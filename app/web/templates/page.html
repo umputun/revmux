@@ -6,24 +6,20 @@
 <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"historyEnabled":false}'>
 <title>{{.Task}} {{.Run}} - revmux</title>
 <link rel="stylesheet" href="{{.Base}}static/app.css">
-{{if .Styles}}<style>{{.Styles}}</style>{{end}}
 <script src="{{.Base}}static/htmx.min.js" defer></script>
 <script src="{{.Base}}static/app.js" defer></script>
 </head>
 <body>
+<main id="review" tabindex="0" aria-label="Review">
 {{template "top" .}}
-{{template "tabs" .}}
-{{if eq .Tab "agents"}}<main id="pane">
-<div id="lanes" class="lanes">
-{{range .Lanes}}{{template "lane" .}}{{end}}</div>
-<p class="notice">{{if eq .State "pending"}}No review has started in this round yet. This page follows it as soon as one does.{{else if eq .State "active"}}No agent has started here yet.{{else}}No agent ran here.{{end}}</p>
+<div id="list">{{template "list" .List}}</div>
 </main>
-{{else if eq .Tab "findings"}}<main id="pane">{{template "findings" .}}</main>
-{{else}}<main id="pane" class="scroll" tabindex="0">
-{{if eq .Tab "log"}}<ol id="log" class="log">
-{{template "entries" .}}</ol>
-{{else if eq .Tab "raised"}}{{template "raised" .}}
-{{else}}{{template "document" .Doc}}{{end}}</main>{{end}}
+<section class="side">
+<header><h2>Log</h2><span>newest first</span><nav id="links" aria-label="What the review was given">{{template "links" .Docs}}</nav></header>
+<ol id="log" tabindex="0" aria-label="Log">
+{{template "entries" .Entries}}</ol>
+</section>
+<div id="docs">{{template "docs" .Docs}}</div>
 {{template "poller" .}}
 </body>
 </html>

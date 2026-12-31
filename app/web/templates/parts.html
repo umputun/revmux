@@ -9,94 +9,61 @@
 
 {{define "top" -}}
 <header id="top" class="top"{{if .Swap}} hx-swap-oob="true"{{end}}>
-<h1>{{.Task}} <span>{{.Run}}</span>{{if .Profile}} <small>{{.Profile}}</small>{{end}}</h1>
-{{if .Steps}}<ol class="steps">
-{{range .Steps}}<li class="{{.State}}">{{if .URL}}<a id="step-{{.Name}}" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{else}}<div>{{end}}{{template "mark" .State}}<b>{{.Title}}</b>{{if .Figure}}<span>{{.Figure}}</span>{{end}}{{if .Failed}}<em>{{.Failed}} failed</em>{{end}}{{if .Time}}<time>{{.Time}}</time>{{end}}{{if .URL}}</a>{{else}}</div>{{end}}</li>
-{{end}}</ol>{{end}}
-<div class="status">{{if .Severities}}<p class="counts">{{range .Severities}}<em class="sev {{.Name}}">{{.Count}} {{or .Name "unlabeled"}}</em> {{end}}{{if eq .State "active"}}so far{{else if or .ReportErr (eq .State "incomplete")}}raised{{end}}</p>{{end}}
-<p class="state {{.State}}">{{if eq .State "pending"}}Waiting for the review{{else if eq .State "active"}}Reviewing for {{.Elapsed}}{{else if eq .State "reported"}}Finished in {{.Elapsed}}{{else}}Ended without a report{{end}}</p></div>
+<h1>{{.Task}} <span>{{.Run}}</span></h1>
+<p class="state {{.State}}">{{.Status}}</p>
+<p class="headline">{{.Headline}}</p>
 {{range .Errors}}<p class="error">{{.}}</p>{{end}}
 </header>
 {{- end}}
 
-{{define "tabs" -}}
-<nav id="tabs" class="tabs"{{if .Swap}} hx-swap-oob="true"{{end}}>
-{{range .Tabs}}<a id="{{.ID}}" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}{{if .Counted}} <i>{{.Count}}</i>{{end}}</a>
-{{end}}</nav>
+{{define "row" -}}
+{{template "mark" .State}}<b><i class="dot {{.Class}}"></i>{{.Name}}</b><div><p>{{inline .Said}}</p>{{if .Command}}<code title="{{.Command}}">{{.Command}}</code>{{end}}{{if .Quiet}}<small>{{.Quiet}}</small>{{end}}</div><time>{{.Time}}</time>
 {{- end}}
 
-{{define "lane" -}}
-<section class="lane">
-<header id="{{.ID}}-head">{{template "lane-head" .}}</header>
-<div class="body" tabindex="0">
-<div id="{{.ID}}-now" class="now">{{template "lane-now" .}}</div>
-<ol id="{{.ID}}-past" class="past">{{template "notes" .Past}}</ol>
-</div>
-</section>
+{{define "rows"}}{{range .}}<div id="{{.ID}}" class="row {{.State}}">{{template "row" .}}</div>
+{{end}}{{end}}
+
+{{define "list" -}}
+{{if .Styles}}<style>{{.Styles}}</style>{{end}}
+{{if .Past}}<details id="past" class="past"><summary id="past-open">{{.Past}}</summary>{{template "rows" .PastRows}}</details>{{end}}
+{{if .Rows}}<section class="rows">{{template "rows" .Rows}}</section>{{end}}
+{{if .Title}}<h2>{{.Title}}{{if .Note}} <small>{{.Note}}</small>{{end}}</h2>{{end}}
+{{range .Groups}}{{if .Check}}<section class="group"><div id="{{.Check.ID}}" class="row {{.Check.State}}">{{template "row" .Check}}</div>
+{{range .Items}}{{template "item" .}}{{end}}</section>
+{{else}}<section>{{range .Items}}{{template "item" .}}{{end}}</section>
+{{end}}{{end}}
+{{if .Aside}}<h2>{{len .Aside}} set aside <small>raised, and left out of the report</small></h2>
+<section class="aside">{{range .Aside}}{{template "item" .}}{{end}}</section>{{end}}
+{{- end}}
+
+{{define "item" -}}
+<details id="{{.ID}}" class="item">
+<summary id="{{.ID}}-open"><em class="sev {{.Severity}}">{{.Severity.Heading}}</em><div><h3>{{inline .Title}}</h3>{{if .Preview}}<p class="preview">{{inline .Preview}}</p>{{end}}
+<p class="facts"><code>{{.Location}}</code>{{range .Sources}} <span><i class="dot {{.Class}}"></i>{{.Name}}</span>{{end}}</p></div>{{if .Result}}<em class="result{{if .Holds}} holds{{end}}">{{.Result}}</em>{{end}}</summary>
+<div class="body"><div class="prose">{{.Body}}</div>
+{{if .Fix}}<div class="fix"><h4>Suggested fix</h4><div class="prose">{{.Fix}}</div></div>{{end}}
+{{if .Reason}}<div class="reason"><h4>What the check found</h4><div class="prose">{{.Reason}}</div></div>{{end}}
+<p class="facts"><span>Confidence {{.Confidence}}</span>{{if .File}} <button type="button" data-copy="{{.Location}}">Copy path</button>{{end}}</p></div>
+</details>
 {{end}}
 
-{{define "lane-head"}}{{template "mark" .State}}<h2><i class="dot {{.Class}}"></i>{{.Name}}</h2><time>{{.Time}}</time>{{if .Runner}}<p>{{.Runner}}</p>{{end}}{{end}}
-
-{{define "lane-now" -}}
-<p class="say {{.State}}">{{inline .Now}}</p>
-{{if .Aside}}<p class="aside {{.State}}">{{.Aside}}</p>{{end}}
-{{with .Open}}{{if .Calls}}<details id="calls-{{.ID}}"><summary id="calls-{{.ID}}-open">{{template "count" .Calls}}</summary>{{template "calls" .Calls}}</details>{{end}}{{end}}
-{{if .Raised}}<ul class="raised">{{range .Raised}}<li><em class="sev {{.Severity}}">{{.Severity.Heading}}</em><p>{{inline .Title}}</p></li>
-{{end}}</ul>{{end}}
-{{- end}}
-
-{{define "count"}}{{len .}} {{if eq (len .) 1}}command{{else}}commands{{end}}{{end}}
-
-{{define "calls"}}<pre>{{range .}}{{.}}
-{{end}}</pre>{{end}}
-
-{{define "notes"}}{{range .}}<li>{{if .Calls}}<details id="calls-{{.ID}}"><summary id="calls-{{.ID}}-open"><time>{{stamp .At}}</time><span>{{template "count" .Calls}}</span><p>{{inline .Text}}</p></summary>{{template "calls" .Calls}}</details>{{else}}<time>{{stamp .At}}</time><p>{{inline .Text}}</p>{{end}}</li>
-{{end}}{{end}}
-
-{{define "raised" -}}
-<div id="raised" class="early"{{if .Swap}} hx-swap-oob="true"{{end}}>
-<p>{{.Ahead}}</p>
-{{if .Raised}}<ul>{{range .Raised}}<li><em class="sev {{.Severity}}">{{.Severity.Heading}}</em><p>{{inline .Title}}</p><small>{{range .Sources}}<span><i class="dot {{.Class}}"></i>{{.Name}}</span> {{end}}<code>{{.Location}}</code></small></li>
-{{end}}</ul>{{end}}
-</div>
-{{- end}}
-
 {{define "entries" -}}
-{{range .Entries}}{{if .Launch}}<li class="launch"><time>{{stamp .At}}</time><pre>{{range .Launch}}{{range .}}{{.}}
+{{range .}}{{if .Launch}}<li class="launch"><time>{{.Time}}</time><pre>{{range .Launch}}{{range .}}{{.}}
 {{end}}{{end}}</pre></li>
-{{else if eq .Kind "stage"}}<li class="stage"><time>{{stamp .At}}</time><span>{{inline .Text}}</span></li>
-{{else}}<li><time>{{stamp .At}}</time><b>{{if .Agent}}<i class="dot {{.Class}}"></i>{{.Agent}}{{end}}</b><span class="{{.Kind}}">{{if eq .Kind "tool"}}{{.Text}}{{else}}{{inline .Text}}{{end}}</span></li>
+{{else if eq .Kind "stage"}}<li class="stage"><time>{{.Time}}</time><p>{{inline .Text}}</p></li>
+{{else}}<li class="{{.Kind}}"><time>{{.Time}}</time><b>{{if .Agent}}<i class="dot {{.Class}}"></i>{{.Agent}}{{end}}</b>{{if eq .Kind "command"}}<code title="{{.Full}}">{{.Text}}</code>{{else}}<p>{{inline .Text}}</p>{{end}}</li>
 {{end}}{{end}}
 {{- end}}
+
+{{define "links"}}{{range .}}<button type="button" popovertarget="{{.ID}}">{{.Label}}</button> {{end}}{{end}}
+
+{{define "docs"}}{{range .}}<article id="{{.ID}}" popover class="document">
+<header><code>{{.Path}}</code><button type="button" popovertarget="{{.ID}}" popovertargetaction="hide">Close</button></header>
+<div class="prose" tabindex="0">{{if .Notice}}<p class="missing">{{.Notice}}</p>{{end}}
+{{if .HTML}}{{.HTML}}{{else if .Text}}<pre>{{.Text}}</pre>{{end}}</div>
+</article>
+{{end}}{{end}}
 
 {{define "poller" -}}
 <div id="poller" hx-get="{{.Poll}}" hx-trigger="every {{.Every}}ms" hx-swap="outerHTML"></div>
-{{- end}}
-
-{{define "findings" -}}
-{{if .ReportErr}}<p class="notice">{{.ReportErr}}</p>
-{{else}}{{range .Degraded}}<p class="notice">{{.}} did not report, so this review is missing its findings.</p>
-{{end}}{{if .Items}}<div class="report">
-<nav class="rows" aria-label="Findings">
-<div class="row head"><span>Severity</span><span>Finding</span><span>Where</span><span>Raised by</span><span>Confidence</span></div>
-{{range .Items}}<a class="row" href="#{{.ID}}"><em class="sev {{.Severity}}">{{.Severity.Heading}}</em><span>{{inline .Title}}</span><code>{{.Place}}</code><span class="votes">{{range .Votes}}<i class="dot {{if .Raised}}{{.Class}}{{else}}off{{end}}" title="{{.Name}}{{if not .Raised}} did not raise it{{end}}"></i>{{end}}</span><span>{{.Confidence}}</span></a>
-{{end}}</nav>
-<section class="reader" tabindex="0">{{range .Items}}<article id="{{.ID}}">
-<p class="facts"><em class="sev {{.Severity}}">{{.Severity.Heading}}</em>{{if .Verdict}} <span>{{.Verdict}}</span>{{end}} <span>confidence {{.Confidence}}</span></p>
-<h2>{{inline .Title}}</h2>
-<p class="place"><code>{{.Location}}</code> <button type="button" data-copy="{{.Location}}">Copy path</button></p>
-<div class="prose">{{.Body}}</div>
-{{if .Fix}}<div class="fix"><h3>Suggested fix</h3><div class="prose">{{.Fix}}</div></div>{{end}}
-{{if .Reason}}<div class="reason"><h3>What the verifier checked</h3><div class="prose">{{.Reason}}</div></div>{{end}}
-{{if .Sources}}<p class="by">Raised by {{range .Sources}}<span><i class="dot {{.Class}}"></i>{{.Name}}</span> {{end}}</p>{{end}}
-</article>
-{{end}}</section>
-</div>
-{{else}}<p class="notice">No findings.</p>{{end}}{{end}}
-{{- end}}
-
-{{define "document" -}}
-<div class="document prose"><p class="path">{{.Path}}</p>
-{{if .Notice}}<p class="missing">{{.Notice}}</p>{{end}}
-{{if .HTML}}{{.HTML}}{{else if .Text}}<pre>{{.Text}}</pre>{{end}}</div>
 {{- end}}

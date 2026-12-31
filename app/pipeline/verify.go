@@ -201,7 +201,7 @@ func (v *verifier) judge(ctx context.Context, g verifyGroup, index int) []findin
 // runOne runs one group's already-composed prompt and applies the verdicts it returned.
 func (v *verifier) runOne(ctx context.Context, g verifyGroup) ([]finding.Finding, error) {
 	agent := g.agent()
-	v.emit(Event{Kind: EventAgentStarted, Agent: agent, Text: strings.Join(g.dirs, ", ")})
+	v.emit(Event{Kind: EventAgentStarted, Agent: agent, Text: strings.Join(g.dirs, ", "), Findings: g.findings})
 
 	spec := RunnerSpec{Executor: v.stage.Executor, Model: v.stage.Model, Effort: v.stage.Effort}
 	res, err := v.cfg.NewRunner(spec).Run(ctx, executor.Request{
@@ -218,7 +218,7 @@ func (v *verifier) runOne(ctx context.Context, g verifyGroup) ([]finding.Finding
 		return nil, err
 	}
 	kept := slices.DeleteFunc(slices.Clone(out), func(f finding.Finding) bool { return f.Verdict == finding.Rejected })
-	v.emit(Event{Kind: EventAgentDone, Agent: agent, Text: strconv.Itoa(len(kept)) + " of " +
+	v.emit(Event{Kind: EventAgentDone, Agent: agent, Findings: out, Text: strconv.Itoa(len(kept)) + " of " +
 		strconv.Itoa(len(g.findings)) + " kept" + v.adjusted(g.findings, kept)})
 	return out, nil
 }
@@ -394,12 +394,12 @@ func (v *verifier) key(f finding.Finding) string {
 // unverifiedGroup marks a group nothing judged and says so on the event channel, so a failed
 // verifier is visible rather than looking like a group that confirmed everything.
 func (v *verifier) unverifiedGroup(g verifyGroup, err error) []finding.Finding {
-	v.emit(Event{Kind: EventAgentDegraded, Agent: g.agent(), Text: err.Error()})
 	out := make([]finding.Finding, 0, len(g.findings))
 	for _, f := range g.findings {
 		f.Verdict = finding.Unverified
 		out = append(out, f)
 	}
+	v.emit(Event{Kind: EventAgentDegraded, Agent: g.agent(), Text: err.Error(), Findings: out})
 	return out
 }
 

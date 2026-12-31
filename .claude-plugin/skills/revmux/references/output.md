@@ -232,4 +232,4 @@ With `--no-tui`, events render as timestamped lines on **stderr**:
 ```
 
 `tail -f` on this file is what a user watches during a headless run. Read its tail plus
-`events.jsonl` to answer a status request; do not guess.
+`events.jsonl`, through the progress feed's filter, to answer a status request; do not guess.

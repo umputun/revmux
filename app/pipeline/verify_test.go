@@ -535,6 +535,58 @@ func TestVerifier_run_failures(t *testing.T) {
 	}
 }
 
+func TestVerifier_run_eventsCarryTheirFindings(t *testing.T) {
+	collect := func(ctx context.Context, h *harness, s *stagger) map[EventKind][]Event {
+		var mu sync.Mutex
+		out := map[EventKind][]Event{}
+		v := h.verifier(func(ev Event) { mu.Lock(); out[ev.Kind] = append(out[ev.Kind], ev); mu.Unlock() })
+		v.stagger = s
+		_, err := v.run(ctx, judgedReport())
+		require.NoError(t, err)
+		return out
+	}
+	verdicts := func(evs []Event) map[string]finding.Verdict {
+		out := map[string]finding.Verdict{}
+		for _, ev := range evs {
+			for _, f := range ev.Findings {
+				out[f.ID] = f.Verdict
+			}
+		}
+		return out
+	}
+
+	t.Run("a group names what it checks and how each came out", func(t *testing.T) {
+		h := newHarness(t)
+		h.cfg.NewRunner = verdictRunner(map[string]string{
+			"bugs-1": `{"id":"bugs-1","verdict":"confirmed"}`, "bugs-2": `{"id":"bugs-2","verdict":"rejected"}`,
+			"impl-1": `{"id":"impl-1","verdict":"immaterial"}`,
+		})
+		evs := collect(t.Context(), h, newStagger(0, 0, h.cfg.Clock))
+		assert.Equal(t, map[string]finding.Verdict{"bugs-1": "", "bugs-2": "", "impl-1": "", "impl-2": ""}, verdicts(evs[EventAgentStarted]))
+		assert.Equal(t, map[string]finding.Verdict{"bugs-1": finding.Confirmed, "bugs-2": finding.Rejected,
+			"impl-1": finding.Immaterial, "impl-2": finding.Unverified}, verdicts(evs[EventAgentDone]))
+	})
+
+	t.Run("a failed group hands its findings back unverified", func(t *testing.T) {
+		h := newHarness(t)
+		h.cfg.NewRunner = fixedRunner(executor.Result{}, errors.New("stalled twice"))
+		assert.Equal(t, map[string]finding.Verdict{"bugs-1": finding.Unverified, "bugs-2": finding.Unverified,
+			"impl-1": finding.Unverified, "impl-2": finding.Unverified}, verdicts(collect(t.Context(), h, newStagger(0, 0, h.cfg.Clock))[EventAgentDegraded]))
+	})
+
+	t.Run("a group canceled before it started still names its findings", func(t *testing.T) {
+		h := newHarness(t)
+		h.cfg.NewRunner = fixedRunner(executor.Result{}, nil)
+		clk, _ := countingClock()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		evs := collect(ctx, h, newStagger(time.Minute, 0, clk))
+		assert.Empty(t, evs[EventAgentStarted])
+		assert.Equal(t, map[string]finding.Verdict{"bugs-1": finding.Unverified, "bugs-2": finding.Unverified,
+			"impl-1": finding.Unverified, "impl-2": finding.Unverified}, verdicts(evs[EventAgentDegraded]))
+	})
+}
+
 func TestVerifier_run_composeFailure(t *testing.T) {
 	// a stage prompt naming a variable this stage does not supply is a bug in the prompt tree, and
 	// every group would hit it identically — so it fails the run rather than degrading each group

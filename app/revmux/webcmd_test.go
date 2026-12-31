@@ -69,15 +69,14 @@ func TestRunOpts_serveWeb(t *testing.T) {
 		root := taskRoot(t)
 		address, stop := serve(t, root)
 		assert.Regexp(t, `^http://127\.0\.0\.1:\d+/[A-Z2-7]{26}/$`, address)
-		body, _ := fetch(t, address)
-		assert.Contains(t, body, "Waiting for the review</p>")
-		body, _ = fetch(t, address+"?tab=scope")
+		body := fetch(t, address)
+		assert.Contains(t, body, "No review has started in this round yet")
 		assert.Contains(t, body, "review the diff")
 		assert.Empty(t, stop())
 		assert.Equal(t, []string{".", "pr-1", "pr-1/round-1", "pr-1/round-1/input", "pr-1/round-1/input/scope.md"}, treeOf(t, root))
 	})
 
-	t.Run("a missing scope is said on its tab, an empty one too", func(t *testing.T) {
+	t.Run("a missing scope is said, an empty one too", func(t *testing.T) {
 		for _, present := range []bool{false, true} {
 			root := taskRoot(t)
 			scope := filepath.Join(root, "pr-1", "round-1", task.InputDir, task.ScopeFile)
@@ -88,13 +87,13 @@ func TestRunOpts_serveWeb(t *testing.T) {
 				require.NoError(t, os.WriteFile(scope, nil, 0o600))
 			}
 			address, stop := serve(t, root)
-			body, _ := fetch(t, address+"?tab=scope")
+			body := fetch(t, address)
 			assert.Contains(t, body, want)
 			stop()
 		}
 	})
 
-	t.Run("a context file named goal keeps its own tab", func(t *testing.T) {
+	t.Run("a context file named goal is a document of its own", func(t *testing.T) {
 		root := taskRoot(t)
 		input := filepath.Join(root, "pr-1", "round-1", task.InputDir)
 		require.NoError(t, os.MkdirAll(filepath.Join(input, task.ContextDir), 0o750))
@@ -102,10 +101,7 @@ func TestRunOpts_serveWeb(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(input, task.ContextDir, "goal"), []byte("a note"), 0o600))
 		address, stop := serve(t, root)
 		defer stop()
-		body, _ := fetch(t, address+"?tab=goal")
-		assert.Contains(t, body, "the real goal")
-		body, _ = fetch(t, address+"?tab=input%2Fcontext%2Fgoal")
-		assert.Contains(t, body, "a note")
+		assert.Regexp(t, `(?s)<code>input/goal\.md</code>.*the real goal.*<code>input/context/goal</code>.*a note`, fetch(t, address))
 	})
 
 	t.Run("an input linked to a file elsewhere in the task is not shown", func(t *testing.T) {
@@ -115,7 +111,7 @@ func TestRunOpts_serveWeb(t *testing.T) {
 		require.NoError(t, os.Symlink(other, filepath.Join(root, "pr-1", "round-1", task.InputDir, task.GoalFile)))
 		address, stop := serve(t, root)
 		defer stop()
-		body, _ := fetch(t, address+"?tab=goal")
+		body := fetch(t, address)
 		assert.Contains(t, body, "a link to a file outside the round, not shown")
 		assert.NotContains(t, body, "not of this round")
 	})
@@ -127,7 +123,7 @@ func TestRunOpts_serveWeb(t *testing.T) {
 		require.NoError(t, os.WriteFile(empty, nil, 0o600))
 		address, stop := serve(t, root)
 		defer stop()
-		body, _ := fetch(t, address+"?tab=profile")
+		body := fetch(t, address)
 		assert.Contains(t, body, "the file is empty")
 
 		arc, err := archive.New(round)
@@ -141,12 +137,10 @@ func TestRunOpts_serveWeb(t *testing.T) {
 			require.NoError(t, w.Close())
 		}
 
-		_, header := fetch(t, address+"poll?after=0&state=pending&tab=profile")
-		assert.Equal(t, "true", header.Get("HX-Refresh"))
-		body, _ = fetch(t, address+"?tab=profile")
+		body = fetch(t, address)
 		assert.Contains(t, body, "Reviewing for ")
 		assert.Contains(t, body, "what counts here")
-		assert.Len(t, regexp.MustCompile(`>Profile</a>`).FindAllString(body, -1), 1)
+		assert.Len(t, regexp.MustCompile(`>Profile</button>`).FindAllString(body, -1), 1)
 	})
 
 	t.Run("an address nobody can be told is a failure", func(t *testing.T) {
@@ -185,7 +179,7 @@ func serve(t *testing.T, root string) (address string, stop func() string) {
 	}
 }
 
-func fetch(t *testing.T, address string) (string, http.Header) {
+func fetch(t *testing.T, address string) string {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, address, http.NoBody)
 	require.NoError(t, err)
@@ -195,5 +189,5 @@ func fetch(t *testing.T, address string) (string, http.Header) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
-	return string(body), resp.Header
+	return string(body)
 }
