@@ -265,13 +265,20 @@ func (a *agent) outcome() string {
 	case a.checker() && len(a.checks) == 0:
 		return "Checked, " + a.result
 	case a.checker():
-		holds := 0
+		holds, failed := 0, 0
 		for _, f := range a.checks {
 			if held(f.Verdict) {
 				holds++
 			}
+			if f.Verdict == finding.Unverified {
+				failed++
+			}
 		}
-		return fmt.Sprintf("Checked, %d of %d confirmed", holds, len(a.checks))
+		out := fmt.Sprintf("Checked, %d of %d confirmed", holds, len(a.checks))
+		if failed > 0 {
+			out += fmt.Sprintf(", %d could not be checked", failed)
+		}
+		return out
 	case !a.rostered:
 		return "Merged into " + strconv.Itoa(a.raised)
 	case a.raised == 0:
@@ -449,20 +456,30 @@ func (s *Server) reported(now time.Time) (*list, error) {
 		return nil, err
 	}
 	out.Groups = []group{{Items: items}}
-	for _, left := range []struct {
-		found   []finding.Finding
-		verdict finding.Verdict
-	}{{s.report.Rejected, finding.Rejected}, {s.report.Immaterial, finding.Immaterial}, {s.report.PreExisting, finding.PreExisting}} {
-		items, err := s.items(left.found, verdictText(left.verdict))
+	for _, left := range s.aside() {
+		items, err := s.items(left.found, "")
 		if err != nil {
 			return nil, err
 		}
 		for i := range items {
-			items[i].Preview = items[i].Finding.Reason
+			items[i].Preview, items[i].Result, items[i].Holds = items[i].Finding.Reason, left.result, false
 		}
 		out.Aside = append(out.Aside, items...)
 	}
 	return out, nil
+}
+
+// leftOut is one of the report's lists of findings that are not in its findings. The list gives the result:
+// a merge fills two of them itself, so their findings have no verdict of a check.
+type leftOut struct {
+	found  []finding.Finding
+	result string
+}
+
+func (s *Server) aside() []leftOut {
+	return []leftOut{{s.report.OpenQuestions, "A question for the author"},
+		{s.report.Rejected, verdictText(finding.Rejected)}, {s.report.Immaterial, verdictText(finding.Immaterial)},
+		{s.report.PreExisting, verdictText(finding.PreExisting)}}
 }
 
 // items renders findings, worst first. Open is the result of one with no verdict.
@@ -515,7 +532,10 @@ func (s *Server) headline() string {
 	case s.report == nil:
 		return "This review finished, but its report cannot be shown."
 	}
-	aside := len(s.report.Rejected) + len(s.report.Immaterial) + len(s.report.PreExisting)
+	aside := 0
+	for _, left := range s.aside() {
+		aside += len(left.found)
+	}
 	out := "No findings."
 	if n := len(s.report.Findings); n > 0 {
 		out = plural(n, "finding") + ", " + s.severities() + "."

@@ -228,8 +228,8 @@ func TestServer_page(t *testing.T) {
 			{Name: "input/context/goal", Label: "goal", Path: "input/context/goal", Content: "plain *text*"},
 			{Name: "input/context/x", Label: "x", Path: "input/context/x", Notice: "cannot read: gone"}}
 		body := get(s, s.Path()).Body.String()
-		assert.Contains(t, body, `<button type="button" popovertarget="doc-0">Scope</button> <button type="button" popovertarget="doc-1">Goal</button>`)
-		assert.Contains(t, body, `<article id="doc-2" popover class="document">`)
+		assert.Contains(t, body, `<button type="button" popovertarget="doc-scope">Scope</button> <button type="button" popovertarget="doc-goal">Goal</button>`)
+		assert.Contains(t, body, `<article id="doc-input/context/goal" popover class="document">`)
 		assert.Contains(t, body, "the file is empty")
 		assert.Contains(t, body, "<pre>plain *text*</pre>")
 		assert.Contains(t, body, "cannot read: gone")
@@ -266,6 +266,18 @@ func TestServer_poll(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), `<div id="list" hx-swap-oob="true">`)
 		next, _ = poller(t, rec)
 		assert.NotContains(t, get(s, next).Body.String(), `id="list"`)
+	})
+
+	t.Run("a running check stays live", func(t *testing.T) {
+		rd := &roundScript{state: archive.RoundActive}
+		rd.add(t, launch(pipeline.LaunchAgent{Name: "bugs"}), entered(0, "find"), happened(1, pipeline.EventFindings, "bugs", "", judged("a", "")),
+			entered(2, "verify"), happened(3, pipeline.EventAgentStarted, "verify store", "app/store", judged("a", "")))
+		s, _ := serverOver(t, rd)
+		next, _ := poller(t, get(s, s.Path()))
+		rd.add(t, happened(4, pipeline.EventAgentActivity, "verify store", "tracing the lock"))
+		body := get(s, next).Body.String()
+		assert.Regexp(t, `(?s)<div id="row-1" class="row running" hx-swap-oob="true">.*app/store</b><div><p>tracing the lock`, body)
+		assert.NotContains(t, body, `id="list"`)
 	})
 
 	t.Run("a page follows the review from its start to the report", func(t *testing.T) {

@@ -25,7 +25,7 @@
 
 {{define "list" -}}
 {{if .Styles}}<style>{{.Styles}}</style>{{end}}
-{{if .Past}}<details id="past" class="past"><summary>{{.Past}}</summary>{{template "rows" .PastRows}}</details>{{end}}
+{{if .Past}}<details id="past" class="past"><summary id="past-open">{{.Past}}</summary>{{template "rows" .PastRows}}</details>{{end}}
 {{if .Rows}}<section class="rows">{{template "rows" .Rows}}</section>{{end}}
 {{if .Title}}<h2>{{.Title}}{{if .Note}} <small>{{.Note}}</small>{{end}}</h2>{{end}}
 {{range .Groups}}{{if .Check}}<section class="group"><div id="{{.Check.ID}}" class="row {{.Check.State}}">{{template "row" .Check}}</div>
@@ -38,7 +38,7 @@
 
 {{define "item" -}}
 <details id="{{.ID}}" class="item">
-<summary><em class="sev {{.Severity}}">{{.Severity.Heading}}</em><div><h3>{{inline .Title}}</h3>{{if .Preview}}<p class="preview">{{inline .Preview}}</p>{{end}}
+<summary id="{{.ID}}-open"><em class="sev {{.Severity}}">{{.Severity.Heading}}</em><div><h3>{{inline .Title}}</h3>{{if .Preview}}<p class="preview">{{inline .Preview}}</p>{{end}}
 <p class="facts"><code>{{.Location}}</code>{{range .Sources}} <span><i class="dot {{.Class}}"></i>{{.Name}}</span>{{end}}</p></div>{{if .Result}}<em class="result{{if .Holds}} holds{{end}}">{{.Result}}</em>{{end}}</summary>
 <div class="body"><div class="prose">{{.Body}}</div>
 {{if .Fix}}<div class="fix"><h4>Suggested fix</h4><div class="prose">{{.Fix}}</div></div>{{end}}

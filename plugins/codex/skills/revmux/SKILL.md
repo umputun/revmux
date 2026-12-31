@@ -232,8 +232,8 @@ and its `--tasks-dir`, in both forms; the checkout is removed once the completio
 2. the stderr log path, and that `tail -f <path>` shows live per-agent progress
 3. that they can ask for status any time
 
-On a status request, read the tail of the stderr log and `events.jsonl` in the round directory. Report
-the stage, which agents are active, and elapsed. Never guess.
+On a status request, read the tail of the stderr log and of `events.jsonl` in the round directory, put
+through the progress feed's `grep` and `sed` first. Report the stage, which agents are active, and elapsed. Never guess.
 
 **Then arm the progress feed, before yielding — headless only.** Start a second yielded command session
 over the round's own `events.jsonl`:

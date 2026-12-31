@@ -101,6 +101,14 @@ func TestRun_row_laterStages(t *testing.T) {
 			happened(2, pipeline.EventAgentDone, "verify app", "2 of 3 kept",
 				judged("a", finding.Confirmed), judged("b", finding.Refined), judged("c", finding.Rejected))},
 			label: "app/store", said: "Checked, 2 of 3 confirmed"},
+		{name: "a check that gave no verdicts, on root files", agent: "verify root", evs: []pipeline.Event{
+			happened(1, pipeline.EventAgentStarted, "verify root", ".", judged("a", ""), judged("b", "")),
+			happened(2, pipeline.EventAgentDone, "verify root", "2 of 2 kept", judged("a", finding.Unverified), judged("b", finding.Unverified))},
+			label: "verify root", said: "Checked, 0 of 2 confirmed, 2 could not be checked"},
+		{name: "a check of one reviewer's findings", agent: "verify bugs", evs: []pipeline.Event{
+			happened(1, pipeline.EventAgentStarted, "verify bugs", "bugs", judged("a", "")),
+			happened(2, pipeline.EventAgentDone, "verify bugs", "1 of 1 kept", judged("a", finding.Confirmed))},
+			label: "verify bugs", said: "Checked, 1 of 1 confirmed"},
 		{name: "a check that did not name its findings", agent: "verify app", evs: []pipeline.Event{
 			happened(1, pipeline.EventAgentStarted, "verify app", "app/store"), happened(2, pipeline.EventAgentDone, "verify app", "2 of 3 kept")},
 			label: "app/store", said: "Checked, 2 of 3 kept"},
@@ -192,7 +200,7 @@ func TestServer_list(t *testing.T) {
 	began.Launch.Stages = []pipeline.LaunchPrompt{{Name: "synthesis"}, {Name: "verify"}}
 	merged := []pipeline.Event{began, entered(0, "find"), happened(1, pipeline.EventFindings, "bugs", "", judged("a", ""), judged("x", "")),
 		entered(2, "synthesis"), happened(3, pipeline.EventFindings, "synthesis", "", judged("a", ""), judged("b", ""), judged("c", "")), entered(4, "verify")}
-	first := happened(5, pipeline.EventAgentStarted, "verify one", "one", judged("a", ""))
+	first := happened(5, pipeline.EventAgentStarted, "verify one", "app/one", judged("a", ""))
 
 	tests := []struct {
 		name  string
@@ -204,17 +212,17 @@ func TestServer_list(t *testing.T) {
 		{name: "merging replaces what was raised", evs: merged, state: archive.RoundActive,
 			want: []shown{{items: map[string]string{"a": "", "b": "", "c": ""}}}},
 		{name: "a check takes its finding, the others wait", evs: append(merged[:6:6], first), state: archive.RoundActive,
-			want: []shown{{"one", map[string]string{"a": "Being checked"}},
+			want: []shown{{"app/one", map[string]string{"a": "Being checked"}},
 				{items: map[string]string{"b": "Waiting for its check", "c": "Waiting for its check"}}}},
 		{name: "verdicts, and a group canceled before it started", evs: append(merged[:6:6], first,
 			happened(6, pipeline.EventAgentDone, "verify one", "", judged("a", finding.Rejected)),
 			happened(7, pipeline.EventAgentDegraded, "verify two", "canceled", judged("b", finding.Unverified), judged("c", finding.Unverified))),
-			state: archive.RoundActive, want: []shown{{"one", map[string]string{"a": "Not a problem"}},
+			state: archive.RoundActive, want: []shown{{"app/one", map[string]string{"a": "Not a problem"}},
 				{"verify two", map[string]string{"b": "Not checked", "c": "Not checked"}}}},
 		{name: "nothing waits once the review has ended", evs: append(merged[:6:6], first), state: archive.RoundIncomplete,
-			want: []shown{{"one", map[string]string{"a": ""}}, {items: map[string]string{"b": "", "c": ""}}}},
-		{name: "checks that do not name their findings", evs: append(merged[:6:6], happened(5, pipeline.EventAgentStarted, "verify one", "one")),
-			state: archive.RoundActive, want: []shown{{check: "one", items: map[string]string{}}, {items: map[string]string{"a": "", "b": "", "c": ""}}}},
+			want: []shown{{"app/one", map[string]string{"a": ""}}, {items: map[string]string{"b": "", "c": ""}}}},
+		{name: "checks that do not name their findings", evs: append(merged[:6:6], happened(5, pipeline.EventAgentStarted, "verify one", "app/one")),
+			state: archive.RoundActive, want: []shown{{check: "app/one", items: map[string]string{}}, {items: map[string]string{"a": "", "b": "", "c": ""}}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -224,6 +232,40 @@ func TestServer_list(t *testing.T) {
 			s.refresh()
 			assert.Equal(t, tt.want, groups(t, s))
 		})
+	}
+}
+
+func TestServer_list_rows(t *testing.T) {
+	names := func(rows []row) []string {
+		out := make([]string, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, r.Name)
+		}
+		return out
+	}
+	rd := &roundScript{state: archive.RoundActive}
+	rd.add(t, launch(pipeline.LaunchAgent{Name: "bugs"}, pipeline.LaunchAgent{Name: "docs"}))
+	s, _ := serverOver(t, rd)
+	for _, tt := range []struct {
+		evs       []pipeline.Event
+		past      string
+		now, gone []string
+	}{
+		{evs: []pipeline.Event{entered(0, "find"), happened(1, pipeline.EventFindings, "bugs", "", judged("a", ""))},
+			now: []string{"bugs", "docs"}, gone: []string{}},
+		{evs: []pipeline.Event{entered(60, "synthesis"), happened(61, pipeline.EventAgentStarted, "synthesis", "")},
+			past: "2 reviewers found 1 in 1:00", now: []string{"synthesis"}, gone: []string{"bugs", "docs"}},
+		{evs: []pipeline.Event{happened(62, pipeline.EventFindings, "synthesis", "", judged("a", "")), entered(63, "verify"),
+			happened(64, pipeline.EventAgentStarted, "verify one", "app/one", judged("a", ""))},
+			past: "2 reviewers found 1 in 1:00, merged into 1", now: []string{}, gone: []string{"bugs", "docs", "synthesis"}},
+	} {
+		rd.add(t, tt.evs...)
+		s.refresh()
+		ls, err := s.list(at(70))
+		require.NoError(t, err)
+		assert.Equal(t, tt.past, ls.Past)
+		assert.Equal(t, tt.now, names(ls.Rows))
+		assert.Equal(t, tt.gone, names(ls.PastRows))
 	}
 }
 
@@ -279,9 +321,10 @@ func TestServer_reported(t *testing.T) {
 	rd := &roundScript{state: archive.RoundReported, report: finding.Report{
 		Findings: []finding.Finding{{ID: "small", Severity: finding.Minor, Verdict: finding.Unverified}, {ID: "odd", Severity: "cosmic"},
 			{ID: "bad", Severity: finding.Critical, Verdict: finding.Refined, Sources: []string{"bugs", "gone"}}},
-		Rejected:    []finding.Finding{{ID: "not-so", Verdict: finding.Rejected, Reason: "guarded above"}},
-		Immaterial:  []finding.Finding{{ID: "tiny", Verdict: finding.Immaterial}},
-		PreExisting: []finding.Finding{{ID: "old"}},
+		Rejected:      []finding.Finding{{ID: "not-so", Verdict: finding.Rejected, Reason: "guarded above"}},
+		Immaterial:    []finding.Finding{{ID: "tiny", Verdict: finding.Immaterial}},
+		PreExisting:   []finding.Finding{{ID: "old", Verdict: finding.Confirmed}},
+		OpenQuestions: []finding.Finding{{ID: "ask"}},
 	}}
 	rd.add(t, launch(pipeline.LaunchAgent{Name: "bugs", Color: "6"}), entered(0, "find"),
 		happened(9, pipeline.EventFindings, "bugs", "", make([]finding.Finding, 7)...), entered(10, "synthesis"),
@@ -296,17 +339,18 @@ func TestServer_reported(t *testing.T) {
 	assert.Empty(t, ls.Rows)
 	require.Len(t, ls.Groups, 1)
 	got := map[string]string{}
-	order := make([]string, 0, 6)
+	order := make([]string, 0, 7)
 	for _, it := range append(ls.Groups[0].Items, ls.Aside...) {
 		got[it.Finding.ID] = it.Result
 		order = append(order, it.Finding.ID)
 	}
-	assert.Equal(t, []string{"bad", "small", "odd", "not-so", "tiny", "old"}, order)
-	assert.Equal(t, map[string]string{"bad": "Confirmed, corrected", "small": "Not checked", "odd": "", "not-so": "Not a problem",
+	assert.Equal(t, []string{"bad", "small", "odd", "ask", "not-so", "tiny", "old"}, order)
+	assert.Equal(t, map[string]string{"bad": "Confirmed, corrected", "small": "Not checked", "odd": "", "ask": "A question for the author", "not-so": "Not a problem",
 		"tiny": "True, but does not matter", "old": "Was there before the change"}, got)
 	assert.Equal(t, []source{{Name: "bugs", Class: "c-6"}, {Name: "gone"}}, ls.Groups[0].Items[0].Sources)
-	assert.Equal(t, "guarded above", ls.Aside[0].Preview)
-	assert.Equal(t, "3 findings, 1 critical, 1 minor, 1 cosmic. 3 more set aside.", s.headline())
+	assert.Equal(t, "guarded above", ls.Aside[1].Preview)
+	assert.False(t, ls.Aside[3].Holds, "a verdict a merge let through is no result of a check")
+	assert.Equal(t, "3 findings, 1 critical, 1 minor, 1 cosmic. 4 more set aside.", s.headline())
 }
 
 func TestFingerprint_list(t *testing.T) {

@@ -733,7 +733,7 @@ It requires `--run`, declares no flag of its own for the reason `revmux stats` d
 
 **It resolves the round through `options.viewContext`, not `resolveContext`.**
 A review refuses a round it cannot run on; a viewer has to open that round and say what is wrong with it.
-So a missing scope, an unreadable `context/` or a profile snapshot that is no file costs its own tab.
+So a missing scope, an unreadable `context/` or a profile snapshot that is no file costs only its own document, which says so.
 An inherited profile comes from the round's `prompts/input-profile.md` and never from the project file, which
 may have changed since the review.
 

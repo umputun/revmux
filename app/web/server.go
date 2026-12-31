@@ -1,5 +1,5 @@
-// Package web serves one review round as a page in the browser: the agents and the log while the review
-// runs, the findings once it is done. It only reads, and everything it shows it gets from its Config.
+// Package web serves one review round as a page in the browser: the agents, the findings and the log, while
+// the review runs and once it is done. It only reads, and everything it shows it gets from its Config.
 package web
 
 import (
@@ -307,8 +307,8 @@ func (s *Server) documents() ([]document, error) {
 	}
 	titles := map[string]string{"scope": "Scope", "goal": "Goal", "profile": "Profile"}
 	out := make([]document, 0, len(inputs))
-	for i, in := range inputs {
-		doc := document{ID: "doc-" + strconv.Itoa(i), Label: cmp.Or(titles[in.Name], in.Label), Path: in.Path,
+	for _, in := range inputs {
+		doc := document{ID: "doc-" + in.Name, Label: cmp.Or(titles[in.Name], in.Label), Path: in.Path,
 			Notice: in.Notice, Text: in.Content}
 		if in.Markdown {
 			html, err := s.md.document(in.Content)

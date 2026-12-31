@@ -1125,7 +1125,7 @@ receives, including what counts as critical, major and minor here.</pre>
         <p>
           The findings count in the header follows the same logic: the finders add to it, a later stage's merged
           count replaces it, and it is rebuilt from the finished report at the end, since verify rejects
-          findings and <code>--min-confidence</code> filters without either emitting an event. It is shown
+          findings and <code>--min-confidence</code> filters without either emitting a findings event. It is shown
           broken down by severity when the width allows, and colored by the worst severity in it. Red on any
           critical, yellow on any major, green only when nothing above minor was found.
         </p>
@@ -1429,8 +1429,8 @@ receives, including what counts as critical, major and minor here.</pre>
         </p>
         <p>
           Once the report is in, its findings come first, worst first, and a click opens one. Below them is what
-          was set aside: raised, and left out of the report as not a problem, not worth a fix or older than the
-          change. The full log runs beside all of it, newest first, or below it in a narrow window. The buttons
+          was set aside: raised, and left out of the report as a question for the author, not a problem, not
+          worth a fix or older than the change. The full log runs beside all of it, newest first, or below it in a narrow window. The buttons
           over the log open the scope, the goal and the round's other inputs.
         </p>
         <pre class="code"><span class="c-amber">$</span> revmux web --task pr-123 --run 01-initial

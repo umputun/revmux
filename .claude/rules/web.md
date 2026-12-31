@@ -95,8 +95,11 @@ The rule for a profile's own color is part of the list, since the colors arrive 
 The documents stay outside the header and the list, or a swap would close the one that is open.
 
 `app.js` holds only what htmx and CSS cannot do: the copy button, and what a swap would otherwise lose, which is the
-open findings and the place read in each part that scrolls, each of those a defect seen in a browser.
-It keeps an open finding in view where it is, else the first one in view, and leaves a part at its top alone.
+open findings, the open document and the place read in each part that scrolls.
+It keeps an open finding in view where it is, else the first one in view, else a reviewer's row, and leaves a part at
+its top alone.
+htmx gives the keyboard focus back only to an element with an id, so every `<summary>` has one.
+A document's id is its name and not its place in the list: the inherited profile joins the list when the review starts.
 Elements are found by `getElementById`: a finding's id has a `+` in it, which a selector reads as its own.
 Log lines have a whole number of pixels, because a fraction lost at each poll adds up to a drift.
 An answer is dropped while the primary button is down, or the click on a link is lost.
@@ -109,7 +112,7 @@ Check a change here in WebKit as well as Chromium. They differ on exactly these 
 
 The page is laid out for a browser and does not copy the TUI.
 Prose is in the system font. Fixed width with ligatures off is for commands, paths and code alone.
-Blue is running, green is finished, crimson is critical or failed, and amber is major, retrying or rate limited.
+Blue is running, green is finished or a finding its check confirmed, crimson is critical or failed, and amber is major, retrying or rate limited.
 A color means one of these or an agent. The one exception is the keyboard focus ring, which is blue.
 
 The left part answers two questions, what the review is doing and what it found, in that order while it runs and with
@@ -121,9 +124,9 @@ or 500 px high, where the whole page scrolls. The hub opens the page at about 12
 - **Merging**: the reviewers fold into one line, which stays through the rest.
 - **Checking**: each finding stands under its check. The headline counts findings and not checks, since
   `--max-parallel` can hold back a check nobody knows of yet.
-- **Over**: the report, then what was set aside with the reason when there is one. Synthesis fills
-  `pre_existing` without a reason, a verdict or a check, so the list a finding is in names its result, and the
-  heading does not say a check dropped them.
+- **Over**: the report, then what was set aside with the reason when there is one, open questions included.
+  Synthesis fills `open_questions` and `pre_existing` without a reason or a check, so the list a finding is in names
+  its result, and the heading does not say a check dropped them.
 
 A row's silence shows only after `quietAfter`, as silence and not as a stall, which the watchdog alone decides.
 A failed reviewer is named in the header to the end, since the findings it did not deliver are missing.
