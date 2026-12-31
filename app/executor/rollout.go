@@ -57,8 +57,9 @@ var cmdPattern = regexp.MustCompile(`"?\bcmd"?\s*:\s*"((?:[^"\\]|\\.)*)"\s*[,})]
 const sandboxRefusal = "sandbox-exec: sandbox_apply: Operation not permitted"
 
 // execTools run a shell command and carry it in the payload, so the name alone reports nothing a reader
-// can act on. A call under one of these whose snippet has no whole command in it is dropped, since its
-// commands are reported as they complete. Every other tool keeps the name fallback.
+// can act on. A call under one of these whose snippet has no whole command in it is dropped: codex 0.180
+// reports its commands as they complete, and a version without those records never does. Every other tool
+// keeps the name fallback.
 var execTools = map[string]struct{}{"exec": {}, "exec_command": {}, "shell": {}}
 
 // sessionID pulls the session id out of one stderr line, or "" when the line is not the banner.
@@ -221,7 +222,8 @@ func (l *rolloutLog) events(line []byte) []Event {
 	case "response_item/function_call", "response_item/custom_tool_call":
 		return l.called(p)
 	case "response_item/function_call_output", "response_item/custom_tool_call_output":
-		// a command completes before its call's output, so one still counted here never ran
+		// one still counted here most likely never ran. A command that outlives its call's wait, about 10s,
+		// completes later and is reported a second time.
 		clear(l.started)
 	case "event_msg/item_completed":
 		if p.Item.Type == "CommandExecution" {

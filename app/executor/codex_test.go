@@ -623,10 +623,7 @@ func TestCodex_Run_rolloutKeepsTheWatchdogAlive(t *testing.T) {
 }
 
 func TestCodex_Run_rolloutLivenessIsNotTheDisplayFilter(t *testing.T) {
-	// a rollout record that renders nothing is still codex working: function_call_output, event_msg
-	// and a reasoning record with an empty summary all advance the file without producing an event.
-	// Touching from the sink would tie the watchdog to what happens to be worth displaying, which is
-	// the same starvation the tail exists to prevent, one layer in.
+	// tying the watchdog to displayed events starves it on silent rollout records.
 	const session = "019fa0ca-aaaa-bbbb-cccc-ddddeeeeffff"
 	home := t.TempDir()
 	t.Setenv("CODEX_HOME", home)

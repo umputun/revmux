@@ -149,6 +149,8 @@ func TestRolloutLog_events(t *testing.T) {
 			`{"type":"response_item","payload":{"type":"message","role":"assistant","phase":"final_answer",` +
 				`"content":[{"type":"output_text","text":"{\"findings\":[]}"}]}}`,
 			`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"review"}]}}`,
+			`{"type":"response_item","payload":{"type":"message","role":"user","phase":"commentary","content":[{"text":"review"}]}}`,
+			`{"type":"response_item","payload":{"type":"message","role":"assistant","phase":"commentary","content":[{"text":" \n "}]}}`,
 			`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","content":[{"type":"Text","text":"hi"}]}}}`,
 			`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution"}}}`,
 			`not json at all`,

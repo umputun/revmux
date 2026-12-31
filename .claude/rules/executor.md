@@ -336,6 +336,7 @@ Codex is a peer executor, not a special case in the pipeline — but the executo
   It comes when the command ends, so a command read from its call is reported at once and `rolloutLog.started` keeps its completion from being reported again.
   That compares the text, which is why `rolloutCmds` decodes the snippet's escapes.
   The counts are cleared at the call's output, or a command the call never ran would hide a later one with the same text.
+  A command that runs longer than `exec_command` waits, about 10 seconds, completes after that output, so one its call spelled out is reported twice.
   `aggregated_output` is never read: the event stream is archived, and a command's output is not progress.
 - **Codex has no `--json-schema`.**
   The executor appends its own "return only JSON matching this shape" contract to the composed prompt,
@@ -352,7 +353,7 @@ Codex is a peer executor, not a special case in the pipeline — but the executo
   the agent reasoning two minutes before it was killed.
   `proc` cannot see the rollout, so `runSpec.shareTouch` hands the touch out and the tail calls it
   **whenever the file advances** — never from the sink.
-  Touching from the sink ties liveness to the display filter: a `function_call_output`, an `event_msg`
+  Touching from the sink ties liveness to the display filter: a `function_call_output`, a `token_count`
   or a reasoning record with an empty summary all move the file without producing an event, so codex
   could be demonstrably working and still starve the timer.
   The touch reaches the tail through an atomic, because the tail starts before `proc.run` exists to

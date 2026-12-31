@@ -140,9 +140,9 @@ func CodexOutputContract(schema json.RawMessage) string {
 		string(schema) + "\n"
 }
 
-// drain consumes stdout, emitting one activity event on the first bytes to arrive. Codex has no
-// stream-json, so that raw write is the only signal a codex leader has to release the rest of the
-// roster with, and without it stagger-delay becomes the only release path.
+// drain consumes stdout, emitting one progress event on the first bytes to arrive. That event can
+// release the stagger gate when the rollout has shown nothing yet, as with one that cannot be read, where
+// stagger-delay would be the only release path.
 func (c *Codex) drain(ctx context.Context, r io.Reader, sink EventSink) Result {
 	buf := make([]byte, readChunk)
 	var once sync.Once
