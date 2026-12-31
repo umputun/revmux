@@ -329,10 +329,10 @@ func (a *agent) line(ev pipeline.Event) entry {
 // checker tells a verify group from the finders and from the merge.
 func (a *agent) checker() bool { return !a.rostered && a.name != stageSynthesis }
 
-// label names a check by the directory it covers, since the name of its group is shortened. A scope that
-// is no path is "." or a reviewer's own name, and says less than the group's name.
+// label names a check by all it covers, since the name of its group is shortened to one part. A single plain
+// word is there whole, and alone it reads as "." or as the reviewer of that name.
 func (a *agent) label() string {
-	if a.checker() && strings.Contains(a.scope, "/") {
+	if a.checker() && strings.ContainsAny(a.scope, "/,") {
 		return a.scope
 	}
 	return a.name

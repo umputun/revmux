@@ -3,7 +3,7 @@
   const log = document.getElementById("log");
   let pressed = false;
   let open = [];
-  let reading;
+  let doc = null;
   let places = [];
 
   // the page has two scrolling parts side by side, and is one long page when narrow
@@ -25,7 +25,8 @@
   // is in view, since rows fold away when their step ends.
   document.addEventListener("htmx:beforeSwap", () => {
     open = [...document.querySelectorAll("#list details[open]")].map((d) => d.id);
-    reading = document.querySelector(".document:popover-open")?.id;
+    doc = document.querySelector(".document:popover-open");
+    doc &&= { at: doc, y: doc.querySelector(".prose").scrollTop };
     places = parts().map(([box, inside]) => {
       if (box.scrollTop <= 0) return null;
       const shown = [...document.querySelectorAll(inside)].filter((el) => {
@@ -38,8 +39,11 @@
   });
   document.addEventListener("htmx:afterSwap", () => {
     for (const id of open) document.getElementById(id)?.setAttribute("open", "");
-    const doc = reading && document.getElementById(reading);
-    if (doc && !doc.matches(":popover-open")) doc.showPopover();
+    const drawn = doc && !doc.at.isConnected && document.getElementById(doc.at.id);
+    if (drawn) {
+      drawn.showPopover();
+      drawn.querySelector(".prose").scrollTop = doc.y;
+    }
     for (const place of places) {
       const at = place && (document.getElementById(place.at.id) ?? place.at);
       if (at?.checkVisibility()) place.box.scrollTop += Math.round(at.getBoundingClientRect().top - place.y);

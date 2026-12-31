@@ -109,6 +109,10 @@ func TestRun_row_laterStages(t *testing.T) {
 			happened(1, pipeline.EventAgentStarted, "verify bugs", "bugs", judged("a", "")),
 			happened(2, pipeline.EventAgentDone, "verify bugs", "1 of 1 kept", judged("a", finding.Confirmed))},
 			label: "verify bugs", said: "Checked, 1 of 1 confirmed"},
+		{name: "a check of two directories", agent: "verify docs", evs: []pipeline.Event{
+			happened(1, pipeline.EventAgentStarted, "verify docs", "docs, site", judged("a", "")),
+			happened(2, pipeline.EventAgentDone, "verify docs", "1 of 1 kept", judged("a", finding.Confirmed))},
+			label: "docs, site", said: "Checked, 1 of 1 confirmed"},
 		{name: "a check that did not name its findings", agent: "verify app", evs: []pipeline.Event{
 			happened(1, pipeline.EventAgentStarted, "verify app", "app/store"), happened(2, pipeline.EventAgentDone, "verify app", "2 of 3 kept")},
 			label: "app/store", said: "Checked, 2 of 3 kept"},
