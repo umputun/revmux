@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.7.0
+
+**New Features**
+- add `revmux attach`, which opens the terminal UI on a review another process runs, or on a finished one. Closing it does not touch the review, and the same command catches up again #95 @umputun
+- rebuild the `revmux web` page around progress and findings. Each reviewer has a line with what it said last and the command it runs, findings show up as they are raised, and each check shows its results as soon as it ends. The finished page opens with the report, and lists below it what was set aside and why. The tabs are gone, the log runs beside the findings #100 #106 @umputun
+- add the `claude-tools` setting to limit the tools claude agents may call. The default list is unchanged. Without `Bash` an agent can't run the scope's `git diff` #97 @belaytzev
+
+**Improvements**
+- show the commands a codex agent runs through its session helper, and its messages between them. It used to look idle for minutes while it worked #105 @umputun
+- make the skill stop the review-fix loop and ask when the fixes alone keep growing the change 710c30b
+- bump github.com/yuin/goldmark from 1.8.7 to 1.8.8 #94 @app/dependabot
+- bump github.com/charmbracelet/x/ansi from 0.12.0 to 0.12.2 #93 #102 @app/dependabot
+- bump golang.org/x/term from 0.48.0 to 0.49.0 #88 @app/dependabot
+
+**Bug Fixes**
+- keep terminal escape codes quoted from a reviewed file off the terminal. They could clear the screen or hide text in the findings, and now show as `�` #96 @umputun
+- keep the report of a review whose findings sit in several deep directories. The prompt file name could go over 255 bytes, and the run exited 2 with no report #104 @skatset
+- keep an opencode model's own `#variant` when the profile sets an effort. Both were passed, and the run failed #92 @mschedrin
+- make the skill's self mode copy a prompt from the config directory in use. With `--config-dir` it could copy the one from the home directory #101 @umputun
+- close a wrapped bold or code span at the end of each row in an agent's pane, so the style no longer leaks into the text after it #91 @umputun
+
 ## v0.6.0
 
 **New Features**
